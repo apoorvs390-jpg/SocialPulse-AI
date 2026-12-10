@@ -1,19 +1,30 @@
-# SocialPulse AI (Phase 1, static)
+# SocialPulse AI (Phase 2: Next.js + Supabase)
 
-Light-theme news workspace: manual news entry, keyword classification against 45 Hindi topics + custom topics, dashboard, topic manager.
+## Implemented
+- Next.js 14 (App Router, TypeScript), light UI and sidebar carried over from Phase 1
+- Supabase email/password auth; session refresh in middleware
+- Roles `admin` / `editor` / `viewer`, enforced by Row Level Security (not only in the UI). The first account created becomes admin.
+- Database-backed news: add, edit, delete, search, sentiment and topic filters; keyword classification into the 45 topics (`/api/news`)
+- Topic Manager: enable/disable, add custom topics, add keywords
+- Dashboard KPIs, 14-day trend, topic ranking and latest news computed from the database
+- Tables for handles, RSS feeds, captions, posters, scheduled posts and analytics (schema only)
+- `/api/integrations/[provider]`: admin-only placeholder that returns 501
 
-**Current limits:** static site, no backend. Data is saved in each visitor's browser (localStorage) only: not shared, not backed up. No RSS, Meta, X or AI integrations yet. Do not put secrets in this project.
+## Not implemented yet
+RSS/Meta/X fetching, AI analysis, poster/caption/calendar/publishing/analytics/report screens, user and role management UI (change roles via SQL), exclusion keywords UI, CSV import, audit log, job queue, credential vault, alias keywords for the default topics (matching uses topic-name terms plus keywords you add).
 
-## Run locally
-Open `public/index.html` in a browser, or run `npx serve public`.
+**Status: this code has not been built, type-checked or run against a live Supabase project.** Run the steps below and report errors.
 
-## Deploy: GitHub + Vercel
-1. Create an empty GitHub repo, then in this folder:
-   `git init && git add . && git commit -m "Phase 1" && git branch -M main`
-   `git remote add origin https://github.com/<you>/socialpulse.git && git push -u origin main`
-2. vercel.com > Add New > Project > import the repo.
-3. Framework preset: **Other**. Leave the build command empty. Output directory: `public` (also set in vercel.json). Deploy.
-Every push to `main` redeploys.
+## Setup
+1. Create a project at supabase.com.
+2. SQL Editor: run `supabase/migrations/001_schema.sql`, then `002_seed_topics.sql`.
+3. Authentication > Providers: keep Email enabled. If you disable email confirmation, sign-up logs in immediately. Authentication > URL Configuration: set Site URL to your Vercel URL and add it to Redirect URLs.
+4. Project Settings > API: copy the Project URL and the `anon` public key.
+5. Local: `cp .env.example .env.local`, fill both values, then `npm install && npm run typecheck && npm run dev`.
+6. Vercel: Project > Settings > Environment Variables, add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Framework preset: Next.js (remove the old Output Directory override). Redeploy.
+7. Open the site, click Create account with your email (you become admin).
+8. Promote others in the SQL editor: `update profiles set role='editor' where email='someone@example.com';`
 
-## Next phase (needs a backend)
-Shared data, logins, roles, RSS fetching, encrypted API keys and scheduled jobs need a database (e.g. Supabase) plus server routes. That is the Next.js build and is not included here.
+The anon key is public by design; data is protected by RLS. Never put the Supabase `service_role` key or any future Meta/X/AI secret in `NEXT_PUBLIC_*` variables or in Git.
+
+The old static app remains at `public/index.html` for reference and can be deleted.
