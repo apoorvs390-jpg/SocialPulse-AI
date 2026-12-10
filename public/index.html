@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="hi"><head><meta charset="utf-8"><title>SocialPulse AI</title>
+<meta name="claude:search" content="SocialPulse AI is a light-theme news intelligence workspace. Add news items, have them classified automatically against 45 default Hindi monitoring topics plus custom topics, and watch the dashboard KPIs, trend and sentiment charts update from saved records. Resembles a SaaS analytics admin panel.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#F5F7FB;--pri:#4F46E5;--blue:#2563EB;--teal:#0D9488;--ok:#16A34A;--warn:#F59E0B;--err:#EF4444;--tx:#1E293B;--mu:#64748B;--bd:#E2E8F0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Inter,"Noto Sans Devanagari",system-ui,sans-serif}
+.app{display:flex;min-height:100vh}
+aside{width:232px;background:#fff;border-right:1px solid var(--bd);padding:16px 10px;flex:none;transition:width .2s}
+aside.c{width:64px}aside.c .lb,aside.c .brand span{display:none}
+.brand{font-weight:700;font-size:16px;color:var(--pri);padding:4px 10px 14px;display:flex;gap:8px;align-items:center;cursor:pointer}
+nav a{display:flex;gap:10px;padding:9px 10px;border-radius:10px;color:var(--mu);text-decoration:none;font-weight:600;font-size:13px}
+nav a:hover{background:var(--bg)}nav a.on{background:#EEF2FF;color:var(--pri)}
+main{flex:1;min-width:0;padding:0 24px 32px}
+header{display:flex;gap:12px;align-items:center;padding:16px 0;flex-wrap:wrap}
+header input{flex:1;min-width:180px;padding:9px 14px;border:1px solid var(--bd);border-radius:12px;background:#fff;font:inherit}
+.pill{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#FEF3C7;color:#92400E}
+.card{background:#fff;border:1px solid var(--bd);border-radius:14px;padding:18px;box-shadow:0 1px 3px rgba(30,41,59,.06)}
+.banner{background:linear-gradient(120deg,var(--pri),var(--blue));color:#fff;border:0;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.banner h1{margin:0;font-size:22px}.banner p{margin:4px 0 0;opacity:.9}
+button{font:inherit;font-weight:600;border-radius:10px;padding:8px 14px;border:1px solid var(--bd);background:#fff;cursor:pointer;color:var(--tx)}
+button.p{background:#fff;color:var(--pri);border:0}
+.grid{display:grid;gap:16px;margin-top:16px}
+.k{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.k .card b{font-size:26px;display:block}.k small{color:var(--mu)}
+.two{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+h3{margin:0 0 10px;font-size:15px}.mu{color:var(--mu);font-size:12px}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px}.bar i{display:block;height:8px;border-radius:4px;background:var(--pri)}
+.bar span{width:46%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--bd);text-align:left;font-size:13px}th{color:var(--mu);font-size:12px}
+.tag{padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:#EEF2FF;color:var(--pri)}
+.tw{overflow-x:auto}
+.tl{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+.tl .card{padding:12px;display:flex;gap:10px;align-items:center}.n{color:var(--mu);width:24px;font-size:12px}
+.off{opacity:.5}
+
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:#fff;color:var(--tx);max-width:100%}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.f .w{grid-column:1/-1}.f label{font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:3px}
+.pb{background:var(--pri);color:#fff;border:0}.sm{padding:4px 10px;font-size:12px}
+.em{color:var(--mu);text-align:center;padding:24px}.item{border-bottom:1px solid var(--bd);padding:12px 0}.item:last-child{border:0}
+</style></head><body>
+<div class="app"><aside id="sb"><div class="brand" id="tg">◆ <span>SocialPulse AI</span></div><nav id="nav"></nav></aside>
+<main><header><input id="q" placeholder="Search news, topics…" aria-label="Search"><span class="pill" id="mode" style="background:#E0F2FE;color:#075985">Loading…</span><span class="mu">Meta: not configured · X: not configured · AI: not configured</span></header><div id="v"></div></main></div>
+<script>
+const T=["प. सरसंघचालक डॉ. मोहन भागवत जी","गौ-गंगा-गीता, वेद-पुराण","मुगल-मुस्लिम-इस्लाम","जनसंख्या डेमोग्राफिक चेंज","जम्मू-कश्मीर","रोजगार, व्यवसाय","राष्ट्रीय एकता, [अस्पष्ट]","स्वास्थ्य चिकित्सा-योग/आयुर्वेद","मंदिर-धरोहर","कन्वर्जन-ईसाई मिशनरी, चर्च","महापुरुष-इतिहास, पूर्वज","हलाल","शिक्षा-भाषा","भगवा ध्वज (गुरु पूर्णिमा)","गाँव-खेती-किसानी","स्वाधीनता का अमृत महोत्सव","श्रीराम मंदिर अयोध्या","आद्य सरसंघचालक डॉ. हेडगेवार जी","रामायण, श्रीराम","श्रद्धेय दत्तोपंत ठेंगड़ी जी","पर्यावरण संरक्षण-प्रकृति","स्वामी विवेकानंद","समाज, सामाजिक समरसता","महर्षि अरविंद","विभाजन की विभीषिका","वीर सावरकर","तिरंगा, संविधान दिवस","श्री गुरुजी","कुटुंब प्रबंधन, विवाह","लव जिहाद, मतांतरण","मॉब लिंचिंग, हिंसा","गीता जयंती","राष्ट्रीय स्वयंसेवक संघ, स्वयंसेवक शाखा","हिन्दू, हिन्दुत्व, धर्म संस्कृति-परंपरा","भविष्य का भारत","मा. सरकार्यवाह दत्तात्रेय होसबाले जी","CAA - नागरिकता संशोधन अधिनियम","छत्रपति शिवाजी / हिन्दू स्वराज्य दिवस","भारतीय अखंडता, शौर्य शक्ति, सेना","आपातकाल","मोपला नरसंहार","आतंकवाद-नक्सलवाद, अर्बन नक्सल","अखंड भारत","आत्मनिर्भर, स्व. स्वावलंबन","आरक्षण"];
+const EXTRA={1:"भागवत",35:"होसबाले",25:"सावरकर",21:"विवेकानंद",17:"हेडगेवार",37:"शिवाजी",16:"अयोध्या",36:"CAA,citizenship amendment",32:"RSS,संघ",39:"सेना,शौर्य",41:"नक्सल,आतंकवाद"};
+EXTRA[0]="मोहन भागवत";delete EXTRA[1];EXTRA[1]="गंगा,गीता,वेद";
+const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const N=x=>String(x).normalize("NFC").toLowerCase();
+let news=[],ov={},db=null,Q=document.getElementById("q"),V=document.getElementById("v"),SB=document.getElementById("mode");
+const LS="sp_data";
+function lsLoad(){try{const d=JSON.parse(localStorage.getItem(LS)||"{}");news=d.news||[];ov=d.ov||{}}catch(e){}}
+function lsSave(){try{localStorage.setItem(LS,JSON.stringify({news,ov}))}catch(e){}}
+async function put(col,id,obj){if(db){try{await db.collection(col).doc(id).set(obj)}catch(e){alert("Save failed: "+(e.message||e.code))}}else{col=="news"?news=[obj,...news.filter(n=>n.id!=id)]:ov[id]=obj;lsSave();route()}}
+async function del(col,id){if(db){try{await db.collection(col).doc(id).delete()}catch(e){alert("Delete failed")}}else{if(col=="news")news=news.filter(n=>n.id!=id);else delete ov[id];lsSave();route()}}
+function topics(){const a=T.map((n,i)=>{const o=ov["t"+i]||{};return{id:"t"+i,name:n,kw:o.kw||"",active:o.active!==false,custom:false,no:i+1}});
+Object.entries(ov).filter(([k,v])=>v.custom).forEach(([k,v])=>a.push({id:k,name:v.name,kw:v.kw||"",active:v.active!==false,custom:true,no:a.length+1}));return a}
+function phrases(t){const base=t.custom?[]:t.name.replace(/\[[^\]]*\]/g,"").split(/[,\/()\-]+/).map(x=>x.trim()).filter(x=>x.length>=3);
+const ex=t.custom?[]:(EXTRA[+t.id.slice(1)]||"").split(",");return[...base,...ex,...t.kw.split(",")].map(x=>N(x.trim())).filter(x=>x.length>=2)}
+function classify(text){const hay=N(text),r=[];topics().filter(t=>t.active).forEach(t=>{const m=[...new Set(phrases(t).filter(p=>hay.includes(p)))];if(m.length)r.push({id:t.id,name:t.name,score:m.length,terms:m})});
+r.sort((a,b)=>b.score-a.score);return r}
+function tlabel(n){return n.topics&&n.topics.length?n.topics[0].name:"Unclassified"}
+const pages=["Dashboard","Live News Feed","Topic Manager","Handle Manager","RSS Feeds","News Monitoring","AI Analysis","Poster Studio","Caption Studio","Calendar","Publishing","Analytics","Reports / Archive","API Configuration","Users / Settings"];
+const ic="▦☰◎☺⌁⚑✦▣✎▤➤▲❒⚙☻",slug=p=>"#"+p.toLowerCase().replace(/[^a-z]+/g,"-");
+const nav=document.getElementById("nav");
+pages.forEach((p,i)=>{const a=document.createElement("a");a.href=slug(p);a.innerHTML=`<span>${ic[i]}</span><span class=lb>${p}</span>`;nav.appendChild(a)});
+document.getElementById("tg").onclick=()=>document.getElementById("sb").classList.toggle("c");
+const day=d=>new Date(d).toISOString().slice(0,10);
+function dash(){const A=news.filter(n=>n.topics&&n.topics.length),cnt=s=>news.filter(n=>n.sentiment==s).length,today=news.filter(n=>day(n.date)==day(Date.now())).length;
+const K=[["Total news",news.length],["Today",today],["Active sources",new Set(news.map(n=>n.source)).size],["Topic-matched",A.length],["Positive",cnt("positive")],["Negative",cnt("negative")],["Neutral",cnt("neutral")],["Scheduled",0]];
+const days=[...Array(14)].map((_,i)=>day(Date.now()-(13-i)*864e5)),tr=days.map(d=>news.filter(n=>day(n.date)==d).length),m=Math.max(1,...tr);
+const pts=tr.map((v,i)=>`${(i/13*520).toFixed(1)},${(130-v/m*120).toFixed(1)}`).join(" ");
+const tc={};news.forEach(n=>(n.topics||[]).forEach(t=>tc[t.name]=(tc[t.name]||0)+1));const top=Object.entries(tc).sort((a,b)=>b[1]-a[1]).slice(0,10),mx=top.length?top[0][1]:1;
+const sc=[["positive","#16A34A"],["negative","#EF4444"],["neutral","#64748B"]],tot=sc.reduce((a,[k])=>a+cnt(k),0),c=2*Math.PI*40;let o=0;
+const dn=tot?sc.map(([k,col])=>{const l=cnt(k)/tot*c,e=`<circle r="40" cx="60" cy="60" fill="none" stroke="${col}" stroke-width="18" stroke-dasharray="${l} ${c-l}" stroke-dashoffset="${-o}" transform="rotate(-90 60 60)"/>`;o+=l;return e}).join(""):"";
+V.innerHTML=`<div class="card banner"><div><h1>Your news command center</h1><p>Monitor, review and create content in one workspace.</p></div><div><a href="#live-news-feed"><button class=p>Add news</button></a></div></div>
+<div class="grid k">${K.map(([a,b])=>`<div class=card><small>${a}</small><b>${b}</b></div>`).join("")}</div>
+<div class="grid two"><div class=card><h3>News collection trend <span class=mu>(14 days)</span></h3>${news.length?`<svg viewBox="0 0 520 135" width="100%" role="img" aria-label="Daily news count"><polyline fill="none" stroke="#4F46E5" stroke-width="2.5" points="${pts}"/></svg>`:'<div class=em>No news yet.</div>'}</div>
+<div class=card><h3>Sentiment <span class=mu>(manually set)</span></h3>${tot?`<div style="display:flex;gap:16px;align-items:center"><svg viewBox="0 0 120 120" width="120">${dn}</svg><div>${sc.map(([k,col])=>`<div><b style="color:${col}">●</b> ${k}: ${cnt(k)}</div>`).join("")}</div></div>`:'<div class=em>No sentiment data.</div>'}</div></div>
+<div class="grid two"><div class=card><h3>Topic ranking <span class=mu>${Object.keys(tc).length} of ${topics().length} topics have matches</span></h3>${top.length?top.map(([n,v])=>`<div class=bar><span>${esc(n)}</span><i style="width:${v/mx*50}%"></i>${v}</div>`).join(""):'<div class=em>Matches appear once news is added.</div>'}</div>
+<div class=card><h3>Latest news</h3>${news.length?`<div class=tw><table><tr><th>Source<th>Headline<th>Topic</tr>${news.slice(0,6).map(n=>`<tr><td>${esc(n.source)}<td>${esc(n.title)}<td><span class=tag>${esc(tlabel(n))}</span></tr>`).join("")}</table></div>`:'<div class=em>Nothing collected yet.</div>'}</div></div>
+<div class="card" style="margin-top:16px"><h3>Connection health</h3>Meta: not configured · X: not configured · AI: not configured · <b style="color:var(--ok)">Manual entry available</b> · RSS auto-fetch needs the backend worker (not built yet)</div>`}
+function feed(){const t=topics(),s=N(Q.value.trim()),fs=window._ft||"",fl=news.filter(n=>(!s||N(n.title+n.text+n.source).includes(s))&&(!fs||(fs=="_u"?!(n.topics||[]).length:(n.topics||[]).some(x=>x.id==fs))));
+V.innerHTML=`<div class=card><h3>Add news item</h3><div class=f><label class=w>Headline<input id=nt></label><label class=w>Original text<textarea id=nx rows=3></textarea></label><label>Source<input id=ns></label><label>Source URL<input id=nu placeholder="https://"></label><label>Platform<select id=np><option>Manual<option>RSS<option>Facebook<option>Instagram<option>X</select></label><label>Sentiment<select id=ne><option value=unclassified>Unclassified<option>positive<option>negative<option>neutral</select></label></div><p><button class="pb" id=add>Save &amp; classify</button> <span class=mu id=msg></span></p></div>
+<div class=card style="margin-top:16px"><div class=f style="margin-bottom:10px"><label>Topic filter<select id=ft><option value="">All<option value="_u">Unclassified${t.map(x=>`<option value="${x.id}">${esc(x.name)}`).join("")}</select></label></div><h3>News (${fl.length})</h3>${fl.length?fl.map(n=>`<div class=item><b>${esc(n.title)}</b> <span class=mu>${esc(n.source)} · ${esc(n.platform)} · ${new Date(n.date).toLocaleString()} · ${esc(n.sentiment)}</span><div>${esc((n.text||"").slice(0,240))}</div><div>${(n.topics||[]).map((x,i)=>`<span class=tag title="matched: ${esc(x.terms.join(", "))}">${i?"":"★ "}${esc(x.name)}</span> `).join("")||'<span class=tag>Unclassified</span>'} ${/^https?:\/\//.test(n.url||"")?`<a href="${esc(n.url)}" target=_blank rel=noopener>source</a>`:""} <button class=sm data-d="${esc(n.id)}">Delete</button></div></div>`).join(""):'<div class=em>No news yet. Add your first item above.</div>'}</div>`;
+document.getElementById("ft").value=fs;document.getElementById("ft").onchange=e=>{window._ft=e.target.value;feed()};
+V.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>confirm("Delete this item?")&&del("news",b.dataset.d));
+document.getElementById("add").onclick=async()=>{const g=i=>document.getElementById(i).value.trim(),title=g("nt");if(!title){document.getElementById("msg").textContent="Headline required.";return}
+const url=g("nu");if(url&&!/^https?:\/\//i.test(url)){document.getElementById("msg").textContent="URL must start with http(s)://";return}
+if(url&&news.some(n=>n.url==url)){document.getElementById("msg").textContent="Duplicate URL — already saved.";return}
+const text=g("nx"),id="n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+await put("news",id,{id,title,text,source:g("ns")||"Manual",url,platform:document.getElementById("np").value,sentiment:document.getElementById("ne").value,date:new Date().toISOString(),topics:classify(title+" "+text)})}}
+function tm(){const s=N(Q.value.trim()),l=topics().filter(t=>!s||N(t.name+t.kw).includes(s));
+V.innerHTML=`<div class=card><h3>Topic Manager</h3><p class=mu>45 default topics with exact labels (topic 7 keeps [अस्पष्ट]) plus custom topics. Keywords are comma-separated and used with the built-in name terms for matching. Showing ${l.length}, ${topics().filter(t=>t.active).length} active.</p><div class=f><label class=w>New custom topic<input id=cn></label><label class=w>Keywords<input id=ck></label></div><p><button class=pb id=ca>Add topic</button></p></div><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">${l.map(t=>`<div class="card ${t.active?"":"off"}"><div style="display:flex;gap:8px"><span class=n>${String(t.no).padStart(2,"0")}</span><b style="flex:1">${esc(t.name)}</b><button class=sm data-t="${t.id}">${t.active?"Disable":"Enable"}</button></div><input class=kw data-k="${t.id}" value="${esc(t.kw)}" placeholder="extra keywords, comma-separated" style="width:100%;margin-top:8px"></div>`).join("")}</div>`;
+const sv=(id,p)=>{const t=topics().find(x=>x.id==id),o=ov[id]||{};put("topics",id,{...o,custom:t.custom,name:t.name,kw:t.kw,active:t.active,...p})};
+V.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{const t=topics().find(x=>x.id==b.dataset.t);sv(t.id,{active:!t.active})});
+V.querySelectorAll(".kw").forEach(i=>i.onchange=()=>sv(i.dataset.k,{kw:i.value}));
+document.getElementById("ca").onclick=()=>{const n=document.getElementById("cn").value.trim();if(!n)return;const id="c"+Date.now().toString(36);put("topics",id,{custom:true,name:n,kw:document.getElementById("ck").value,active:true})}}
+function soon(){const p=pages.find(x=>slug(x)==location.hash);V.innerHTML=`<div class=card><h3>${esc(p)}</h3><p class=mu>Not available yet: this module is scheduled for a later phase and has no backend.</p></div>`}
+function route(){const h=location.hash||"#dashboard";nav.querySelectorAll("a").forEach(a=>a.classList.toggle("on",a.hash==h));h=="#dashboard"?dash():h=="#live-news-feed"?feed():h=="#topic-manager"?tm():soon()}
+Q.oninput=()=>{if(location.hash!="#live-news-feed"&&location.hash!="#topic-manager")location.hash="#live-news-feed";else route()};
+addEventListener("hashchange",route);
+lsLoad();SB.textContent="Local mode";route();
+(async()=>{try{db=await claude.use("db")}catch(e){}
+if(!db)return;SB.textContent="Live · shared workspace";let first=true;
+db.collection("news").orderBy("date","desc").limit(500).onSnapshot(s=>{news=s.docs.map(d=>d.data());if(location.hash!="#live-news-feed"||first)route();first=false},()=>{});
+db.collection("topics").onSnapshot(s=>{ov={};s.docs.forEach(d=>ov[d.id]=d.data());if(location.hash!="#live-news-feed")route()},()=>{})})();
+</script></body></html>
