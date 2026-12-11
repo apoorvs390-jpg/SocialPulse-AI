@@ -1,11 +1,12 @@
 {
   "name": "socialpulse-ai",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "typecheck": "tsc --noEmit" },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
+    "fast-xml-parser": "^4.5.0",
     "next": "14.2.15",
     "react": "18.3.1",
     "react-dom": "18.3.1"
