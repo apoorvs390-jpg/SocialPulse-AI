@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase-browser';
 import { checkPassword } from '@/lib/password';
 import PasswordInput from '@/components/PasswordInput';
+import { notifyPasswordChanged } from '@/lib/notify';
 
 export default function Reset() {
   const [state, setState] = useState<'checking' | 'ok' | 'none'>('checking'), [pw, setPw] = useState(''), [pw2, setPw2] = useState(''), [msg, setMsg] = useState(''), [ok, setOk] = useState(false), [busy, setBusy] = useState(false);
@@ -16,7 +17,8 @@ export default function Reset() {
     const s = supabaseBrowser();
     const { error } = await s.auth.updateUser({ password: pw });
     if (error) { setBusy(false); setOk(false); return setMsg(error.message); }
-    setOk(true); setMsg('Password updated. Redirecting to sign in\u2026');
+    await notifyPasswordChanged();
+    setOk(true); setMsg('Password updated. Redirecting to sign in…');
     await s.auth.signOut();
     setTimeout(() => { window.location.href = '/login?reset=1'; }, 1200);
   }
@@ -24,7 +26,7 @@ export default function Reset() {
     <div style={{ maxWidth: 400, margin: '10vh auto', padding: 16 }}>
       <div className='card'>
         <h3>Choose a new password</h3>
-        {state === 'checking' && <p className='mu'>Checking your reset link\u2026</p>}
+        {state === 'checking' && <p className='mu'>Checking your reset link…</p>}
         {state === 'none' && <p style={{ color: 'var(--err)' }}>This reset link is invalid or expired. <Link href='/forgot-password'>Request a new one</Link>.</p>}
         {state === 'ok' && <>
           <div className='f'>
@@ -32,7 +34,7 @@ export default function Reset() {
             <PasswordInput label='Confirm new password' value={pw2} onChange={setPw2} autoComplete='new-password' />
           </div>
           <p className='mu'>At least 8 characters, with a letter and a number.</p>
-          <p><button className='pb' disabled={busy} onClick={submit}>{busy ? 'Saving\u2026' : 'Update password'}</button></p>
+          <p><button className='pb' disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Update password'}</button></p>
           {msg && <p role='status' style={{ color: ok ? 'var(--ok)' : 'var(--err)' }}>{msg}</p>}
         </>}
       </div>
