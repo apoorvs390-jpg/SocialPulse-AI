@@ -1,0 +1,74 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { PROVIDERS, TESTABLE, RSS_PROVIDERS } from '@/lib/providers';
+
+const LBL: any = { key: 'API key', secret: 'API secret', token: 'Access token', base: 'Base URL', model: 'Model' };
+const COL: any = { connected: '#16A34A', failed: '#EF4444', rate_limited: '#F59E0B', suspended_quota: '#F59E0B', untested: '#64748B', not_implemented: '#64748B' };
+
+export default function ApiConfig() {
+  const [rows, setRows] = useState<any>({}), [f, setF] = useState<any>({}), [msg, setMsg] = useState<any>({}), [panel, setPanel] = useState<any>({}), [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    const r = await fetch('/api/config'), j = await r.json();
+    if (!r.ok) return setErr(r.status === 403 ? 'This page is for administrators only.' : j.error || 'Failed to load');
+    const m: any = {}; j.rows.forEach((x: any) => (m[x.provider] = x)); setRows(m);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const say = (p: string, t: string) => setMsg((m: any) => ({ ...m, [p]: t }));
+  const set = (p: string, k: string, v: any) => setF((o: any) => ({ ...o, [p]: { ...o[p], [k]: v } }));
+  const val = (p: string, k: string) => f[p]?.[k] ?? rows[p]?.[k] ?? '';
+  async function call(url: string, method: string, body?: any) {
+    const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { ok: r.ok, j: await r.json().catch(() => ({})) };
+  }
+  async function save(p: string) {
+    const x = f[p] || {};
+    const { ok, j } = await call('/api/config', 'PUT', { provider: p, key: x.key, secret: x.secret, token: x.token, header_name: x.header_name, header_value: x.header_value, base_url: val(p, 'base_url'), model: val(p, 'model'), sync_minutes: val(p, 'sync_minutes'), daily_limit: val(p, 'daily_limit'), monthly_limit: val(p, 'monthly_limit') });
+    say(p, ok ? 'Saved (encrypted on the server).' : j.error); if (ok) { setF((o: any) => ({ ...o, [p]: {} })); load(); }
+  }
+  async function test(p: string) { say(p, 'Testing…'); const { j } = await call('/api/config/test', 'POST', { provider: p }); say(p, j.error ? `${j.status || 'error'}: ${j.error}` : j.status); load(); }
+  async function toggle(p: string) { const { ok, j } = await call('/api/config', 'PATCH', { provider: p, enabled: !rows[p]?.enabled }); if (!ok) say(p, j.error); load(); }
+  async function remove(p: string) { if (!confirm('Delete this configuration and its stored credentials?')) return; const { ok, j } = await call('/api/config?provider=' + p, 'DELETE'); say(p, ok ? 'Deleted.' : j.error); load(); }
+  async function sync(p: string) { say(p, 'Syncing…'); const { ok, j } = await call('/api/sync', 'POST'); say(p, ok ? `Feeds: ${j.feeds}, new: ${j.inserted}, skipped: ${j.skipped}, errors: ${j.errors}` : j.error); }
+  async function view(p: string, v: string) { const r = await fetch(`/api/config?view=${v}&provider=${p}`), j = await r.json(); setPanel((o: any) => ({ ...o, [p]: { v, rows: j.rows || [] } })); }
+  if (err) return <div className='card'>{err}</div>;
+  const groups = [...new Set(PROVIDERS.map((p) => p.group))];
+  return (
+    <>
+      <div className='card banner'><h1>API Integration Center</h1><p>Credentials are encrypted on the server and never shown again after saving. Nothing here can buy credits or enable billing.</p></div>
+      {groups.map((g) => (
+        <div key={g}><h3 style={{ marginTop: 24 }}>{g}</h3>
+          <div className='tl'>{PROVIDERS.filter((p) => p.group === g).map((p) => {
+            const r = rows[p.id], pn = panel[p.id], rss = RSS_PROVIDERS.has(p.id);
+            return (
+              <details className='card' key={p.id}>
+                <summary style={{ cursor: 'pointer' }}><b>{p.label}</b> <span className='pill' style={{ background: '#F1F5F9', color: COL[r?.status] || '#64748B' }}>{r ? r.status : rss ? 'no key needed' : 'not configured'}</span>{r && !r.enabled && <span className='mu'> · disabled</span>}{!TESTABLE.has(p.id) && !rss && <span className='mu'> · test adapter pending</span>}</summary>
+                {p.note && <p className='mu'>{p.note}</p>}
+                {p.fields.length > 0 && <div className='f' style={{ marginTop: 8 }}>
+                  {p.fields.map((k) => k === 'header' ? <label key={k}>Auth header name<input autoComplete='off' value={f[p.id]?.header_name ?? ''} onChange={(e) => set(p.id, 'header_name', e.target.value)} /></label> : null)}
+                  {p.fields.map((k) => k === 'header' ? <label key={k + 'v'}>Auth header value<input type='password' autoComplete='new-password' value={f[p.id]?.header_value ?? ''} onChange={(e) => set(p.id, 'header_value', e.target.value)} /></label> : ['key', 'secret', 'token'].includes(k) ? <label key={k}>{LBL[k]}<input type='password' autoComplete='new-password' placeholder={r?.last4 ? `saved ••••${r.last4} (leave blank to keep)` : ''} value={f[p.id]?.[k] ?? ''} onChange={(e) => set(p.id, k, e.target.value)} /></label> : <label key={k}>{LBL[k]}<input value={val(p.id, k === 'base' ? 'base_url' : k)} onChange={(e) => set(p.id, k === 'base' ? 'base_url' : k, e.target.value)} /></label>)}
+                </div>}
+                <div className='f' style={{ marginTop: 8 }}>
+                  <label>Sync every (min)<input type='number' min={1} value={val(p.id, 'sync_minutes') || 60} onChange={(e) => set(p.id, 'sync_minutes', e.target.value)} /></label>
+                  <label>Daily limit<input type='number' min={1} value={val(p.id, 'daily_limit')} onChange={(e) => set(p.id, 'daily_limit', e.target.value)} /></label>
+                  <label>Monthly limit<input type='number' min={1} value={val(p.id, 'monthly_limit')} onChange={(e) => set(p.id, 'monthly_limit', e.target.value)} /></label>
+                </div>
+                <p style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button className='pb sm' onClick={() => save(p.id)}>Save</button>
+                  <button className='sm' disabled={!r} onClick={() => test(p.id)}>Test connection</button>
+                  <button className='sm' disabled={!r} onClick={() => toggle(p.id)}>{r?.enabled ? 'Disable' : 'Enable'}</button>
+                  <button className='sm' disabled={!r && !rss} onClick={() => sync(p.id)}>Sync now</button>
+                  <button className='sm' disabled={!r} onClick={() => view(p.id, 'usage')}>Usage</button>
+                  <button className='sm' disabled={!r} onClick={() => view(p.id, 'errors')}>Error logs</button>
+                  <button className='sm' disabled={!r} onClick={() => remove(p.id)}>Delete</button>
+                </p>
+                {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ` — ${r.last_error}` : ''}</p>}
+                {msg[p.id] && <p className='mu'>{msg[p.id]}</p>}
+                {!rss && <p className='mu'>Sync now: collection from this provider is not built yet.</p>}
+                {pn && <div className='mu'>{pn.v === 'usage' ? 'Daily requests (last 31 days)' : 'Recent errors'}{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{pn.v === 'usage' ? `${x.day}: ${x.count}` : `${new Date(x.at).toLocaleString()}: ${x.message}`}</div>) : <div>None.</div>}</div>}
+              </details>
+            );
+          })}</div></div>
+      ))}
+    </>
+  );
+}

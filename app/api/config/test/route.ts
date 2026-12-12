@@ -1,0 +1,37 @@
+import { NextResponse } from 'next/server';
+import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
+import { decrypt, redact } from '@/lib/crypto';
+import { buildTest } from '@/lib/tests';
+import { consume } from '@/lib/usage';
+import { safeFetch } from '@/lib/ssrf';
+
+// Real, read-only request to the provider. The reported status is exactly what the provider answered; nothing is simulated.
+export async function POST(req: Request) {
+  if (!sameOrigin(req) || !(await requireAdmin())) return NextResponse.json({ error: 'Admin only' }, { status: 403 });
+  const { provider } = await req.json().catch(() => ({} as any));
+  const s = svc();
+  const { data: row } = await s.from('provider_configs').select('*').eq('provider', provider).maybeSingle();
+  if (!row) return NextResponse.json({ error: 'Save a configuration first' }, { status: 404 });
+  let sec: any = {};
+  try { sec = row.secret_blob ? decrypt(row.secret_blob) : {}; } catch { return NextResponse.json({ error: 'Cannot decrypt stored credentials' }, { status: 500 }); }
+  const fin = async (status: string, err: string | null) => {
+    await s.from('provider_configs').update({ status, last_test_at: new Date().toISOString(), last_error: err }).eq('provider', provider);
+    if (err && status !== 'not_implemented') await s.from('api_error_logs').insert({ provider, message: err });
+    return NextResponse.json({ status, error: err });
+  };
+  const t = buildTest(provider, sec, row);
+  if (!t) return fin('not_implemented', 'No connection-test adapter exists for this provider yet.');
+  if (provider !== 'ollama' && !(sec.key || sec.token)) return fin('failed', 'Missing credentials.');
+  const q = await consume(s, provider, row.daily_limit, row.monthly_limit);
+  if (!q.ok) return fin('suspended_quota', q.reason);
+  try {
+    const r = await safeFetch(t.url, { headers: t.headers, timeout: 8000, max: 200000 });
+    if (r.status >= 200 && r.status < 300) return fin('connected', null);
+    const body = redact(r.text.slice(0, 200), sec);
+    if (r.status === 429) return fin('rate_limited', 'HTTP 429: ' + body);
+    if (r.status === 401 || r.status === 403) return fin('failed', `HTTP ${r.status} (credentials rejected or missing permission): ${body}`);
+    return fin('failed', `HTTP ${r.status}: ${body}`);
+  } catch (e: any) {
+    return fin('failed', redact(e.message, sec));
+  }
+}
