@@ -1,6 +1,8 @@
 import SmtpPanel from '@/components/SmtpPanel';
+import { adminOnly } from '@/lib/guard';
 
-// Adds the administrator-only SMTP section above the provider cards. The panel renders nothing for non-admins.
-export default function Layout({ children }: { children: React.ReactNode }) {
+// Server-side gate: non-admins are redirected before anything renders. Adds the SMTP section above the provider cards.
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  await adminOnly();
   return <><SmtpPanel />{children}</>;
 }
