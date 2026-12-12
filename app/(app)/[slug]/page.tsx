@@ -1,4 +1,9 @@
-export default function Soon({ params }: { params: { slug: string } }) {
+import { adminOnly } from '@/lib/guard';
+
+const ADMIN_ONLY = ['handles'];
+
+export default async function Soon({ params }: { params: { slug: string } }) {
+  if (ADMIN_ONLY.includes(params.slug)) await adminOnly();
   return (
     <div className='card'>
       <h3>{decodeURIComponent(params.slug)}</h3>
