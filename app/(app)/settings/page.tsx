@@ -4,6 +4,7 @@ import { supabaseBrowser } from '@/lib/supabase-browser';
 import { siteOrigin } from '@/lib/origin';
 import { checkPassword } from '@/lib/password';
 import PasswordInput from '@/components/PasswordInput';
+import { notifyPasswordChanged } from '@/lib/notify';
 
 const sup = supabaseBrowser();
 
@@ -22,6 +23,7 @@ export default function Settings() {
     const { error } = await sup.auth.updateUser({ password: pw });
     setBusy(false);
     if (error) return say(error.message);
+    notifyPasswordChanged();
     setCur(''); setPw(''); setPw2(''); say('Password changed.', true);
   }
   async function resend() {
@@ -33,7 +35,7 @@ export default function Settings() {
     <>
       <div className='card'>
         <h3>Account</h3>
-        <p>{user?.email ?? '\u2026'} \u00b7 {user ? (user.email_confirmed_at ? <span style={{ color: 'var(--ok)' }}>email verified</span> : <span style={{ color: 'var(--err)' }}>email not verified</span>) : ''}</p>
+        <p>{user?.email ?? '…'} · {user ? (user.email_confirmed_at ? <span style={{ color: 'var(--ok)' }}>email verified</span> : <span style={{ color: 'var(--err)' }}>email not verified</span>) : ''}</p>
         {user && !user.email_confirmed_at && <p><button className='sm' onClick={resend}>Resend verification email</button> <span className='mu'>{vmsg}</span></p>}
         <div style={{ display: 'flex', gap: 8 }}><form action='/auth/signout' method='post'><button>Sign out</button></form><button onClick={everywhere}>Sign out of all devices</button></div>
       </div>
@@ -44,7 +46,7 @@ export default function Settings() {
           <PasswordInput label='New password' value={pw} onChange={setPw} autoComplete='new-password' />
           <PasswordInput label='Confirm new password' value={pw2} onChange={setPw2} autoComplete='new-password' />
         </div>
-        <p><button className='pb' disabled={busy || !user} onClick={change}>{busy ? 'Saving\u2026' : 'Change password'}</button></p>
+        <p><button className='pb' disabled={busy || !user} onClick={change}>{busy ? 'Saving…' : 'Change password'}</button></p>
         {msg && <p role='status' style={{ color: ok ? 'var(--ok)' : 'var(--err)' }}>{msg}</p>}
       </div>
     </>
