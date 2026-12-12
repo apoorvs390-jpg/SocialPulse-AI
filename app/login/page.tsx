@@ -9,7 +9,8 @@ import PasswordInput from '@/components/PasswordInput';
 export default function Login() {
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [msg, setMsg] = useState(''), [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [verify, setVerify] = useState(false), [cd, setCd] = useState(0);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
+    const q = new URLSearchParams(window.location.search), h = new URLSearchParams(window.location.hash.slice(1));
+    if (h.get('error_code')) { setMsg(h.get('error_code') === 'otp_expired' ? 'This link has expired or was already used. Please request a new one.' : (h.get('error_description') || 'This link could not be used.').split('+').join(' ')); window.history.replaceState(null, '', window.location.pathname); return; }
     if (q.get('reset')) { setOk(true); setMsg('Password updated. Please sign in with your new password.'); }
     else if (q.get('error')) setMsg(q.get('error')!);
   }, []);
