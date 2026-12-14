@@ -26,8 +26,8 @@ export default function Reset() {
     <div style={{ maxWidth: 400, margin: '10vh auto', padding: 16 }}>
       <div className='card'>
         <h3>Choose a new password</h3>
-        {state === 'checking' && <p className='mu'>Checking your reset link…</p>}
-        {state === 'none' && <p style={{ color: 'var(--err)' }}>This reset link is invalid or expired. <Link href='/forgot-password'>Request a new one</Link>.</p>}
+        {state === 'checking' && <p className='mu'>Checking your reset session…</p>}
+        {state === 'none' && <p style={{ color: 'var(--err)' }}>This reset session is missing or expired. <Link href='/forgot-password'>Request a new code</Link>.</p>}
         {state === 'ok' && <>
           <div className='f'>
             <PasswordInput label='New password' value={pw} onChange={setPw} autoComplete='new-password' />

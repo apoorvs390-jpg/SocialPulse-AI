@@ -1,8 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-// Reachable without a session. /reset-password additionally needs the short-lived recovery cookie set by /auth/callback.
-const PUBLIC = ['/login', '/forgot-password', '/reset-password'];
+// Reachable without a session. /reset-password additionally needs the short-lived recovery cookie set after a verified recovery code.
+const PUBLIC = ['/login', '/register', '/verify-email', '/forgot-password', '/reset-password'];
 
 export async function middleware(req: NextRequest) {
   const p = req.nextUrl.pathname;
