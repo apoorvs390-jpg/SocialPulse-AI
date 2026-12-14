@@ -31,7 +31,7 @@ test('friendlyError never leaks credentials', () => {
 test('mask/hash helpers', () => { assert.equal(mask('abc@x.com'), 'a***@x.com'); assert.equal(hashEmail(' A@x.com '), hashEmail('a@x.com')); });
 test('templates: branded, light theme, no localhost, links correct', () => {
   for (const t of [welcomeEmail(), passwordChangedEmail('2026-01-02T03:04:05Z'), ...Object.values(supabaseTemplates)]) { const h = (t as any).html; assert.ok(h.includes('SocialPulse AI') && h.includes('#4F46E5') && h.includes('#F5F7FB')); assert.ok(!h.includes('localhost')); }
-  assert.ok(supabaseTemplates['reset-password'].html.includes('{{ .TokenHash }}') && supabaseTemplates['reset-password'].html.includes('type=recovery'));
-  assert.ok(supabaseTemplates['confirm-signup'].html.includes('type=email'));
-  assert.ok(!supabaseTemplates['reset-password'].html.includes('ConfirmationURL'));
+  assert.ok(supabaseTemplates['reset-password-link'].html.includes('{{ .TokenHash }}') && supabaseTemplates['reset-password-link'].html.includes('type=recovery'));
+  assert.ok(supabaseTemplates['confirm-signup-link'].html.includes('type=email'));
+  assert.ok(!supabaseTemplates['reset-password-link'].html.includes('ConfirmationURL'));
 });
