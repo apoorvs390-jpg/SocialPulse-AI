@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:rls": "bash tests/rls/run.sh"
+    "test:rls": "bash tests/rls/run.sh",
+    "test:e2e": "node tests/e2e/otp.e2e.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
