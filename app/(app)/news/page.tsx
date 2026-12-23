@@ -35,6 +35,16 @@ export default function News() {
   const [loadError, setLoadError] = useState('');
   const [refresh, setRefresh] = useState(0);
 
+  const [repairBusy, setRepairBusy] = useState(false);
+  const [repairMsg, setRepairMsg] = useState('');
+
+  const [repairProgress, setRepairProgress] = useState({
+    processed: 0,
+    classified: 0,
+    matches: 0,
+    total: null as number | null
+  });
+
   const canEdit = role === 'admin' || role === 'editor';
 
   useEffect(() => {
@@ -94,7 +104,9 @@ export default function News() {
         }
       } catch (error: any) {
         if (!cancelled) {
-          setLoadError(error?.message || 'Unable to load news.');
+          setLoadError(
+            error?.message || 'Unable to load news.'
+          );
           setItems([]);
           setTotal(0);
         }
@@ -137,28 +149,56 @@ export default function News() {
     })();
   }, []);
 
+  // Save or update an individual news item.
   async function save() {
+    if (repairBusy) return;
+
     setMsg('');
 
-    const res = await fetch('/api/news', {
-      method: ed ? 'PATCH' : 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...f, id: ed?.id })
-    });
+    try {
+      const res = await fetch('/api/news', {
+        method: ed ? 'PATCH' : 'POST',
+        headers: {
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          ...f,
+          id: ed?.id
+        })
+      });
 
-    const j = await res.json();
+      const j = await res.json().catch(() => null);
 
-    if (!res.ok) {
-      return setMsg(j.error || 'Save failed');
+      if (!res.ok) {
+        if (j?.saved) {
+          setEd(null);
+          setF(blank);
+          setPage(0);
+          setRefresh((v) => v + 1);
+        }
+
+        setMsg(
+          j?.error || 'Save failed'
+        );
+
+        return;
+      }
+
+      setEd(null);
+      setF(blank);
+      setPage(0);
+      setRefresh((v) => v + 1);
+    } catch (error: any) {
+      setMsg(
+        error?.message || 'Unable to save news'
+      );
     }
-
-    setEd(null);
-    setF(blank);
-    setPage(0);
-    setRefresh((v) => v + 1);
   }
 
+  // Delete an individual news item.
   async function remove(id: string) {
+    if (repairBusy) return;
+
     if (!confirm('Delete this item?')) return;
 
     const { error } = await sup
@@ -174,35 +214,178 @@ export default function News() {
     }
   }
 
-  const set = (k: string) => (e: any) =>
-    setF({ ...f, [k]: e.target.value });
+  // Admin-only bulk reclassification.
+  async function reclassifyAll() {
+    if (repairBusy || role !== 'admin') return;
 
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (
+      !confirm(
+        'Reclassify all existing news? Topic associations will be recalculated. News articles will not be deleted.'
+      )
+    ) {
+      return;
+    }
+
+    setRepairBusy(true);
+    setRepairMsg('Starting reclassification...');
+
+    let cursor: string | null = null;
+    let processed = 0;
+    let classified = 0;
+    let matches = 0;
+    let totalNews: number | null = null;
+
+    setRepairProgress({
+      processed: 0,
+      classified: 0,
+      matches: 0,
+      total: null
+    });
+
+    try {
+      while (true) {
+        const res = await fetch('/api/news', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            action: 'reclassify_batch',
+            cursor
+          })
+        });
+
+        const j = await res.json().catch(() => null);
+
+        if (!res.ok || !j?.ok) {
+          throw new Error(
+            j?.error || 'Reclassification failed'
+          );
+        }
+
+        if (
+          !Number.isInteger(j.processed) ||
+          j.processed < 0
+        ) {
+          throw new Error(
+            'Invalid batch result'
+          );
+        }
+
+        if (typeof j.total === 'number') {
+          totalNews = j.total;
+        }
+
+        processed += j.processed;
+
+        classified += Number(
+          j.classified || 0
+        );
+
+        matches += Number(
+          j.matches || 0
+        );
+
+        setRepairProgress({
+          processed,
+          classified,
+          matches,
+          total: totalNews
+        });
+
+        setRepairMsg(
+          `Processed ${processed} news articles...`
+        );
+
+        if (j.done === true) {
+          break;
+        }
+
+        if (
+          typeof j.nextCursor !== 'string' ||
+          !j.nextCursor ||
+          j.nextCursor === cursor ||
+          j.processed === 0
+        ) {
+          throw new Error(
+            'Reclassification pagination stopped unexpectedly'
+          );
+        }
+
+        cursor = j.nextCursor;
+      }
+
+      setRepairMsg(
+        `Completed: ${processed} articles checked, ` +
+        `${classified} articles classified, ` +
+        `${matches} topic matches created.`
+      );
+    } catch (error: any) {
+      setRepairMsg(
+        `Stopped after ${processed} articles. ` +
+        (
+          error?.message ||
+          'Reclassification failed'
+        )
+      );
+    } finally {
+      setRepairBusy(false);
+      setPage(0);
+      setRefresh((v) => v + 1);
+    }
+  }
+
+  const set = (k: string) => (e: any) =>
+    setF({
+      ...f,
+      [k]: e.target.value
+    });
+
+  const pages = Math.max(
+    1,
+    Math.ceil(total / PAGE_SIZE)
+  );
 
   return (
     <>
       {canEdit ? (
         <div className='card'>
-          <h3>{ed ? 'Edit news item' : 'Add news item'}</h3>
+          <h3>
+            {ed ? 'Edit news item' : 'Add news item'}
+          </h3>
 
           <div className='f'>
             <label className='w'>
               Headline
-              <input value={f.title} onChange={set('title')} />
+
+              <input
+                value={f.title}
+                onChange={set('title')}
+              />
             </label>
 
             <label className='w'>
               Original text
-              <textarea rows={3} value={f.body} onChange={set('body')} />
+
+              <textarea
+                rows={3}
+                value={f.body}
+                onChange={set('body')}
+              />
             </label>
 
             <label>
               Source
-              <input value={f.source} onChange={set('source')} />
+
+              <input
+                value={f.source}
+                onChange={set('source')}
+              />
             </label>
 
             <label>
               Source URL
+
               <input
                 value={f.url}
                 onChange={set('url')}
@@ -212,26 +395,55 @@ export default function News() {
 
             <label>
               Platform
-              <select value={f.platform} onChange={set('platform')}>
-                {['Manual', 'RSS', 'Facebook', 'Instagram', 'X'].map((x) => (
-                  <option key={x}>{x}</option>
+
+              <select
+                value={f.platform}
+                onChange={set('platform')}
+              >
+                {[
+                  'Manual',
+                  'RSS',
+                  'Facebook',
+                  'Instagram',
+                  'X'
+                ].map((x) => (
+                  <option key={x}>
+                    {x}
+                  </option>
                 ))}
               </select>
             </label>
 
             <label>
               Sentiment
-              <select value={f.sentiment} onChange={set('sentiment')}>
-                {['unclassified', 'positive', 'negative', 'neutral'].map((x) => (
-                  <option key={x}>{x}</option>
+
+              <select
+                value={f.sentiment}
+                onChange={set('sentiment')}
+              >
+                {[
+                  'unclassified',
+                  'positive',
+                  'negative',
+                  'neutral'
+                ].map((x) => (
+                  <option key={x}>
+                    {x}
+                  </option>
                 ))}
               </select>
             </label>
           </div>
 
           <p>
-            <button className='pb' onClick={save}>
-              {ed ? 'Update & reclassify' : 'Save & classify'}
+            <button
+              className='pb'
+              onClick={save}
+              disabled={repairBusy}
+            >
+              {ed
+                ? 'Update & reclassify'
+                : 'Save & classify'}
             </button>{' '}
 
             {ed && (
@@ -245,19 +457,29 @@ export default function News() {
               </button>
             )}
 
-            <span className='mu'>{msg}</span>
+            <span className='mu'>
+              {msg}
+            </span>
           </p>
         </div>
       ) : (
         <div className='card mu'>
-          Your role ({role || 'unknown'}) is read-only. {msg}
+          Your role ({role || 'unknown'}) is read-only.
+          {' '}{msg}
         </div>
       )}
 
-      <div className='card' style={{ marginTop: 16 }}>
-        <div className='f' style={{ marginBottom: 10 }}>
+      <div
+        className='card'
+        style={{ marginTop: 16 }}
+      >
+        <div
+          className='f'
+          style={{ marginBottom: 10 }}
+        >
           <label>
             Search
+
             <input
               value={q}
               onChange={(e) => {
@@ -270,6 +492,7 @@ export default function News() {
 
           <label>
             Sentiment
+
             <select
               value={fs}
               onChange={(e) => {
@@ -277,15 +500,26 @@ export default function News() {
                 setPage(0);
               }}
             >
-              <option value=''>All</option>
-              {['positive', 'negative', 'neutral', 'unclassified'].map((x) => (
-                <option key={x}>{x}</option>
+              <option value=''>
+                All
+              </option>
+
+              {[
+                'positive',
+                'negative',
+                'neutral',
+                'unclassified'
+              ].map((x) => (
+                <option key={x}>
+                  {x}
+                </option>
               ))}
             </select>
           </label>
 
           <label>
             Topic
+
             <select
               value={ft}
               onChange={(e) => {
@@ -293,11 +527,19 @@ export default function News() {
                 setPage(0);
               }}
             >
-              <option value=''>All</option>
-              <option value='_u'>Unclassified</option>
+              <option value=''>
+                All
+              </option>
+
+              <option value='_u'>
+                Unclassified
+              </option>
 
               {topics.map((t) => (
-                <option key={t.id} value={t.id}>
+                <option
+                  key={t.id}
+                  value={t.id}
+                >
                   {t.name_hi}
                 </option>
               ))}
@@ -305,29 +547,112 @@ export default function News() {
           </label>
         </div>
 
-        <h3>News ({loading ? 'Loading...' : total})</h3>
+        <h3>
+          News ({loading ? 'Loading...' : total})
+        </h3>
+
+        {/* Admin-only reclassification controls */}
+
+        {role === 'admin' && (
+          <div
+            style={{
+              margin: '12px 0',
+              padding: '12px 0'
+            }}
+          >
+            <button
+              className='pb'
+              onClick={reclassifyAll}
+              disabled={repairBusy}
+            >
+              {repairBusy
+                ? 'Reclassifying news...'
+                : 'Reclassify Existing News'}
+            </button>
+
+            {repairBusy && (
+              <div
+                style={{
+                  marginTop: 12
+                }}
+              >
+                <progress
+                  value={
+                    repairProgress.total === null
+                      ? undefined
+                      : Math.min(
+                          repairProgress.processed,
+                          repairProgress.total
+                        )
+                  }
+                  max={Math.max(
+                    1,
+                    repairProgress.total ?? 1
+                  )}
+                  style={{
+                    width: '100%',
+                    height: 12
+                  }}
+                />
+
+                <p className='mu'>
+                  Processed:
+                  {' '}
+                  {repairProgress.processed}
+                  {repairProgress.total !== null
+                    ? ` of ${repairProgress.total}`
+                    : ''}
+                  {' · '}
+                  Classified:
+                  {' '}
+                  {repairProgress.classified}
+                  {' · '}
+                  Topic matches:
+                  {' '}
+                  {repairProgress.matches}
+                </p>
+              </div>
+            )}
+
+            {repairMsg && (
+              <p className='mu'>
+                {repairMsg}
+              </p>
+            )}
+          </div>
+        )}
 
         {loading ? (
-          <div className='em'>Loading news...</div>
+          <div className='em'>
+            Loading news...
+          </div>
         ) : loadError ? (
           <div className='em'>
             Unable to load news: {loadError}
           </div>
         ) : items.length ? (
           items.map((n) => {
-            const matches = n.news_topic_matches || [];
+            const matches =
+              n.news_topic_matches || [];
 
             return (
-              <div className='item' key={n.id}>
+              <div
+                className='item'
+                key={n.id}
+              >
                 <b>{n.title}</b>{' '}
 
                 <span className='mu'>
                   {n.source} · {n.platform} ·{' '}
-                  {new Date(n.published_at).toLocaleString()} ·{' '}
+                  {new Date(
+                    n.published_at
+                  ).toLocaleString()} ·{' '}
                   {n.sentiment}
                 </span>
 
-                <div>{(n.body || '').slice(0, 240)}</div>
+                <div>
+                  {(n.body || '').slice(0, 240)}
+                </div>
 
                 <div>
                   {matches.length ? (
@@ -335,17 +660,23 @@ export default function News() {
                       <span
                         key={m.topic_id}
                         className='tag'
-                        title={`matched: ${(m.matched_terms || []).join(', ')}`}
+                        title={`matched: ${
+                          (m.matched_terms || []).join(', ')
+                        }`}
                       >
                         {m.is_primary ? '★ ' : ''}
                         {m.topics?.name_hi}
                       </span>
                     ))
                   ) : (
-                    <span className='tag'>Unclassified</span>
+                    <span className='tag'>
+                      Unclassified
+                    </span>
                   )}{' '}
 
-                  {/^https?:\/\//.test(n.url || '') && (
+                  {/^https?:\/\//.test(
+                    n.url || ''
+                  ) && (
                     <a
                       href={n.url}
                       target='_blank'
@@ -359,8 +690,10 @@ export default function News() {
                     <>
                       <button
                         className='sm'
+                        disabled={repairBusy}
                         onClick={() => {
                           setEd(n);
+
                           setF({
                             title: n.title,
                             body: n.body || '',
@@ -369,6 +702,7 @@ export default function News() {
                             platform: n.platform,
                             sentiment: n.sentiment
                           });
+
                           window.scrollTo(0, 0);
                         }}
                       >
@@ -377,6 +711,7 @@ export default function News() {
 
                       <button
                         className='sm'
+                        disabled={repairBusy}
                         onClick={() => remove(n.id)}
                       >
                         Delete
@@ -388,8 +723,12 @@ export default function News() {
             );
           })
         ) : (
-          <div className='em'>No news found.</div>
+          <div className='em'>
+            No news found.
+          </div>
         )}
+
+        {/* Database pagination */}
 
         {!loading && !loadError && total > 0 && (
           <div
@@ -402,14 +741,26 @@ export default function News() {
             }}
           >
             <span className='mu'>
-              Showing {page * PAGE_SIZE + 1}–
-              {Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+              Showing
+              {' '}
+              {page * PAGE_SIZE + 1}
+              –
+              {Math.min(
+                (page + 1) * PAGE_SIZE,
+                total
+              )}
+              {' '}
+              of {total}
             </span>
 
             <div>
               <button
                 disabled={page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                onClick={() =>
+                  setPage((p) =>
+                    Math.max(0, p - 1)
+                  )
+                }
               >
                 Previous
               </button>{' '}
@@ -420,7 +771,9 @@ export default function News() {
 
               <button
                 disabled={page + 1 >= pages}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() =>
+                  setPage((p) => p + 1)
+                }
               >
                 Next
               </button>
