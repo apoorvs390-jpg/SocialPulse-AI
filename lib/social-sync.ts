@@ -36,6 +36,8 @@ type Result = {
   inserted: number;
   duplicates: number;
   classified: number;
+  refreshed: number;
+  redacted: number;
   errors: string[];
   topic?: string;
   handle?: string;
@@ -171,7 +173,7 @@ function urlVariants(id: string): string[] {
 
 async function youtubeGet(
   c: Context,
-  endpoint: 'search' | 'channels' | 'playlistItems',
+  endpoint: 'search' | 'channels' | 'playlistItems' | 'videos',
   params: Record<string, string>
 ): Promise<any[]> {
   checkTime(c, 2800);
@@ -313,11 +315,72 @@ async function saveRelevant(
   }
 }
 
+
+async function refreshDueMetadata(c: Context, compiled: Compiled) {
+  checkTime(c, 3000);
+  const cutoff = new Date(Date.now() - 25 * DAY).toISOString();
+  const retryBefore = new Date(Date.now() - 6 * 60 * 60000).toISOString();
+  const { data: due, error } = await c.s
+    .from('socialpulse_youtube_imports_v1')
+    .select('news_id,video_id')
+    .lte('refreshed_at', cutoff)
+    .or('last_attempt_at.is.null,last_attempt_at.lt.' + retryBefore)
+    .order('refreshed_at').limit(50);
+  if (error) throw new Error('Cannot read due YouTube metadata: ' + error.message);
+  if (!due?.length) return;
+
+  let items: any[];
+  try {
+    items = await youtubeGet(c, 'videos', {
+      part: 'snippet,status',
+      id: due.map((r: any) => r.video_id).join(',')
+    });
+  } catch (e) {
+    if (!(e instanceof QuotaStop) && !(e instanceof BudgetStop)) {
+      await c.s.from('socialpulse_youtube_imports_v1')
+        .update({ last_attempt_at: new Date().toISOString(), last_error: safeMessage(e) })
+        .in('news_id', due.map((r: any) => r.news_id));
+    }
+    throw e;
+  }
+
+  const byId = new Map<string, any>(items.map((item: any) => [String(item.id), item]));
+  const payload = due.map((r: any) => {
+    const item = byId.get(r.video_id);
+    const privacy = item?.status?.privacyStatus;
+    if (!item || privacy === 'private' || privacy === 'unlisted') {
+      return { news_id: r.news_id, video_id: r.video_id, available: false };
+    }
+    const sn = item.snippet;
+    const title = decodeText(sn?.title).slice(0, 500);
+    const body = decodeText(sn?.description).slice(0, 3000);
+    const source = decodeText(sn?.channelTitle).slice(0, 200);
+    const published = Date.parse(sn?.publishedAt || '');
+    if (!title || !source || !Number.isFinite(published)) {
+      throw new Error('Incomplete refreshed metadata; will retry');
+    }
+    return {
+      news_id: r.news_id,
+      video_id: r.video_id,
+      available: true,
+      title, body, source,
+      published_at: new Date(published).toISOString(),
+      matches: matchTopics(compiled, title + ' ' + body)
+    };
+  });
+  const { data, error: applyError } = await c.s.rpc('apply_youtube_refresh_v1', {
+    p_items: payload
+  });
+  if (applyError) throw new Error('Cannot apply refreshed metadata: ' + applyError.message);
+  c.result.refreshed += Number(data?.refreshed || 0);
+  c.result.redacted += Number(data?.redacted || 0);
+}
+
 export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
   const result: Result = {
     ok: true, status: 'idle',
     requests: 0, examined: 0, relevant: 0, inserted: 0,
-    duplicates: 0, classified: 0, errors: []
+    duplicates: 0, classified: 0, refreshed: 0, redacted: 0, errors: []
   };
   const lease = randomUUID();
   const started = Date.now();
@@ -325,6 +388,16 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
   let claimed = false, topicCursor = 0, handleCursor = 0;
 
   try {
+    const { data: readiness, error: readinessError } = await s
+      .from('socialpulse_youtube_state_v1').select('retention_enabled')
+      .eq('id', 1).maybeSingle();
+    if (readinessError || readiness?.retention_enabled !== true) {
+      result.ok = false;
+      result.status = 'retention_not_ready';
+      result.errors.push('Complete the YouTube metadata retention setup first');
+      return result;
+    }
+
     const { data: claim, error: claimError } = await s.rpc(
       'claim_youtube_sync_v1',
       { p_lease_id: lease, p_force: !!opts.force }
@@ -367,6 +440,17 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
     if (topicsError) throw new Error('Cannot load topics: ' + topicsError.message);
     const topics = (rows || []) as Topic[];
     const compiled = compileTopics(topics);
+
+    // Refresh API-imported metadata before collecting more. Database Cron
+    // separately erases stale API metadata even if this worker is disabled.
+    try {
+      await refreshDueMetadata(c, compiled);
+    } catch (e) {
+      if (e instanceof QuotaStop || e instanceof BudgetStop) throw e;
+      const message = safeMessage(e);
+      result.errors.push(message);
+      await logError(s, message);
+    }
 
     if (!compiled.some(t => t.terms.length)) {
       result.status = 'no_active_topics';
