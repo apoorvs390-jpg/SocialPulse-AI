@@ -1,20 +1,27 @@
 const N = (x: string) => x.normalize('NFC').toLowerCase();
 
-export type Topic = { id: string; name_hi: string; topic_keywords?: { keyword: string; is_excluded: boolean }[] | null };
-export type Compiled = { id: string; terms: string[]; excluded: string[] };
+export type KW = { keyword: string; is_excluded: boolean; kind?: string | null };
+export type Topic = { id: string; name_hi: string; topic_keywords?: KW[] | null };
+export type Compiled = { id: string; terms: string[]; wterms: { t: string; w: number }[]; excluded: string[] };
 
 // Loaded ONCE per sync run (not once per article).
 export async function loadTopics(s: any): Promise<Topic[]> {
-  const { data, error } = await s.from('topics').select('id,name_hi,topic_keywords(keyword,is_excluded)').eq('is_active', true);
-  if (error) { console.error('[classify] cannot load topics:', error.message); return []; }
-  return data || [];
+  let r = await s.from('topics').select('id,name_hi,topic_keywords(keyword,is_excluded,kind)').eq('is_active', true);
+  if (r.error) r = await s.from('topics').select('id,name_hi,topic_keywords(keyword,is_excluded)').eq('is_active', true);   // before migration 009 there is no "kind" column
+  if (r.error) { console.error('[classify] cannot load topics:', r.error.message); return []; }
+  return r.data || [];
 }
 
 export function compileTopics(topics: Topic[]): Compiled[] {
   return topics.map((t) => {
     const kws = t.topic_keywords || [];
-    const terms = [...t.name_hi.split('[')[0].split(/[,/()-]+/).map((x) => x.trim()).filter((x) => x.length >= 3), ...kws.filter((k) => !k.is_excluded).map((k) => k.keyword)].map(N).filter((x) => x.length >= 2);
-    return { id: t.id, terms, excluded: kws.filter((k) => k.is_excluded).map((k) => N(k.keyword)) };
+    // weights: name-derived terms 0.5 (often broad), curated single words 0.7, curated phrases 1.0; hashtags are for social search, not text matching
+    const w = new Map<string, number>();
+    const add = (raw: string, weight: number) => { const k = N(raw.trim()); if (k.length >= 2) w.set(k, Math.max(w.get(k) ?? 0, weight)); };
+    t.name_hi.split('[')[0].split(/[,/()-]+/).map((x) => x.trim()).filter((x) => x.length >= 3).forEach((x) => add(x, 0.5));
+    kws.filter((k) => !k.is_excluded && k.kind !== 'hashtag').forEach((k) => add(k.keyword, k.keyword.trim().includes(' ') ? 1 : 0.7));
+    const wterms = [...w].map(([t2, w2]) => ({ t: t2, w: w2 }));
+    return { id: t.id, terms: wterms.map((x) => x.t), wterms, excluded: kws.filter((k) => k.is_excluded).map((k) => N(k.keyword)) };
   });
 }
 

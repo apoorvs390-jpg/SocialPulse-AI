@@ -16,7 +16,7 @@ export async function checkUrl(u: string) {
   return x;
 }
 
-// SSRF-guarded fetch: https only, blocked private ranges, manual redirects (re-checked), timeout and size cap.
+// SSRF-guarded fetch: https only, blocked private ranges, manual redirects (re-checked), timeout and size cap. Also returns Retry-After.
 export async function safeFetch(u: string, o: { headers?: Record<string, string>; timeout?: number; max?: number } = {}) {
   let url = u;
   for (let i = 0; i < 4; i++) {
@@ -27,7 +27,7 @@ export async function safeFetch(u: string, o: { headers?: Record<string, string>
     const rd = r.body?.getReader(), ch: Uint8Array[] = [];
     let n = 0;
     if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > (o.max || 2e6)) { await rd.cancel(); break; } ch.push(value); }
-    return { status: r.status, text: Buffer.concat(ch).toString('utf8') };
+    return { status: r.status, text: Buffer.concat(ch).toString('utf8'), retryAfter: r.headers.get('retry-after') };
   }
   throw new Error('Too many redirects');
 }
