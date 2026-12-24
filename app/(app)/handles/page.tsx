@@ -280,7 +280,7 @@ export default function HandleManagerPage() {
           <div><span>Active handles</span><strong>{stats.active}</strong></div>
           <div><span>Active YouTube channels</span><strong>{stats.youtube}</strong></div>
         </div>
-        <p>Automatic collection is currently available for YouTube only, when its provider is enabled and configured. Other platforms can be registered for future integration. <a href="/youtube-sync">YouTube sync status</a></p>
+        <p>Automatic collection is available for YouTube when configured. Facebook supports manual testing for authorized public Pages. <a href="/youtube-sync">YouTube sync status</a>{canEdit && <> · <a href="/facebook-sync">Facebook manual sync</a></>}</p>
         {!loading && !canEdit && <p className="muted">You have read-only access to this page.</p>}
         {error && <div className="error" role="alert">{error}</div>}
         {message && <div className="success" role="status">{message}</div>}
@@ -299,9 +299,9 @@ export default function HandleManagerPage() {
             <label>Account or channel name
               <input required maxLength={150} value={draft.name} disabled={disabled} onChange={e => change('name', e.target.value)} placeholder="e.g. DD News" />
             </label>
-            <label>Username or public profile URL
+            <label>{draft.platform === 'Facebook' ? 'Facebook Page URL or username' : 'Username or public profile URL'}
               <input maxLength={500} value={draft.username} disabled={disabled} onChange={e => change('username', e.target.value)}
-                placeholder={draft.platform === 'YouTube' ? '@DDNews or channel URL' : '@username or profile URL'} />
+                placeholder={draft.platform === 'YouTube' ? '@DDNews or channel URL' : draft.platform === 'Facebook' ? 'https://www.facebook.com/PageName' : '@username or profile URL'} />
             </label>
             <label>{draft.platform === 'YouTube' ? 'Channel ID (optional)' : 'Account ID (optional)'}
               <input maxLength={200} value={draft.account_id} disabled={disabled} onChange={e => change('account_id', e.target.value)}
@@ -359,7 +359,7 @@ export default function HandleManagerPage() {
                     <td><strong>{h.name}</strong>{h.username && <div className="detail">{h.username}</div>}
                       {h.account_id && <div className="detail">{h.account_id}</div>}</td>
                     <td>{platformName(h.platform)}<div className="detail">
-                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : 'Adapter pending'}
+                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : platformName(h.platform) === 'Facebook' ? 'Manual sync available' : 'Adapter pending'}
                     </div></td>
                     <td>{h.category || '—'}<div className="detail">{h.location || '—'}</div></td>
                     <td><span className={h.active ? 'pill active' : 'pill inactive'}>{h.active ? 'Active' : 'Inactive'}</span></td>

@@ -55,7 +55,7 @@ export default function ApiConfig() {
                   <summary style={{ cursor: 'pointer' }}>
                     <b>{p.label}</b> <span className='pill' style={{ background: '#F1F5F9', color: COL[r?.status] || '#64748B' }}>{status}</span>
                   </summary>
-                  <p className='mu'>Save a limited-permission Apify token, then test whether Apify accepts it. No Facebook posts are collected.</p>
+                  <p className='mu'>Save a limited-permission Apify token, then test whether Apify accepts it. Testing the token does not start an Actor.</p>
                   <div className='f' style={{ marginTop: 8 }}>
                     <label className='w'>Apify API token
                       <input type='password' autoComplete='new-password' spellCheck={false} disabled={apifyBusy}
@@ -75,7 +75,7 @@ export default function ApiConfig() {
                   {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ` — ${r.last_error}` : ''}</p>}
                   {msg[p.id] && <p role='status' className='mu'>{msg[p.id] === 'connected' ? 'Apify token verified. No Actor was started.' : msg[p.id]}</p>}
                   {pn && <div className='mu'>Recent errors{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{new Date(x.at).toLocaleString()}: {x.message}</div>) : <div>None.</div>}</div>}
-                  <p className='mu'><b>Collection disabled.</b> Actor run access, permissions to collect Facebook data, and a provider-enforced spending cap must be established before enabling runs. No spending or scheduling controls are active.</p>
+                  <p className='mu'><b>Automatic collection disabled.</b> Use <a href="/facebook-sync">Facebook manual sync</a> for an authorized Page, with a per-run cap and the free-plan confirmation.</p>
                 </details>
               );
             }
