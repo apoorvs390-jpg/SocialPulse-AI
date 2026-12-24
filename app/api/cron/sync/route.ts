@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { svc } from '@/lib/admin';
 import { syncRss } from '@/lib/sync';
 import { syncYoutube } from '@/lib/social-sync';
+import { syncInstagram } from '@/lib/instagram-sync';
 import { syncFacebookAuto } from '@/lib/facebook-auto';
 
 export const maxDuration = 60;
@@ -21,15 +22,21 @@ function verifySignature(req: Request): string | null {
   const signature =
     req.headers.get('x-socialpulse-signature') || '';
 
-  if (!secret || secret.length < 32) return null;
+  if (!secret || secret.length < 32) {
+    return null;
+  }
 
-  if (!/^\d{10}$/.test(timestamp)) return null;
+  if (!/^\d{10}$/.test(timestamp)) {
+    return null;
+  }
 
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(nonce)) {
     return null;
   }
 
-  if (!/^[0-9a-f]{64}$/.test(signature)) return null;
+  if (!/^[0-9a-f]{64}$/.test(signature)) {
+    return null;
+  }
 
   const now = Math.floor(Date.now() / 1000);
 
@@ -60,6 +67,7 @@ function verifySignature(req: Request): string | null {
 
 export async function POST(req: Request) {
   const started = Date.now();
+
   const nonce = verifySignature(req);
 
   if (!nonce) {
@@ -96,76 +104,74 @@ export async function POST(req: Request) {
       );
     }
 
-    const facebookWork = syncFacebookAuto(s)
-      .catch(() => ({ status: 'error' }));
-
+    const facebookWork = syncFacebookAuto(s).catch(() => ({status:'error'}));
+    const instagramWork = syncInstagram(s, 'auto').catch(() => ({status:'error'}));
     try {
-      const youtube = await syncYoutube(s, {
-        force: false,
-        budgetMs: 16000
-      })
-        .then((r) => ({
-          ok: r.ok,
-          status: r.status,
-          requests: r.requests,
-          examined: r.examined,
-          inserted: r.inserted,
-          classified: r.classified,
-          errorCount: r.errors.length
-        }))
-        .catch(() => ({
-          ok: false,
-          status: 'error',
-          requests: 0,
-          examined: 0,
-          inserted: 0,
-          classified: 0,
-          errorCount: 1
-        }));
+    const youtube = await syncYoutube(s, {
+      force: false,
+      budgetMs: 16000
+    })
+      .then((r) => ({
+        ok: r.ok,
+        status: r.status,
+        requests: r.requests,
+        examined: r.examined,
+        inserted: r.inserted,
+        classified: r.classified,
+        errorCount: r.errors.length
+      }))
+      .catch(() => ({
+        ok: false,
+        status: 'error',
+        requests: 0,
+        examined: 0,
+        inserted: 0,
+        classified: 0,
+        errorCount: 1
+      }));
 
-      const remaining =
-        46000 - (Date.now() - started);
+    const remaining =
+      46000 - (Date.now() - started);
 
-      if (remaining < 3000) {
-        return NextResponse.json({
-          ok: youtube.ok,
-          rssDeferred: true,
-          youtube,
-          facebook: await facebookWork,
-          durationMs: Date.now() - started
-        });
-      }
-
-      const rss = await syncRss(s, {
-        force: false,
-        trigger: 'cron',
-        budgetMs: remaining
-      });
-
+    if (remaining < 3000) {
       return NextResponse.json({
-        ok: rss.ok && youtube.ok,
-
-        rss: {
-          ok: rss.ok,
-          done: rss.done,
-          locked: rss.locked,
-          timedOut: rss.timedOut,
-          processed: rss.processed,
-          inserted: rss.inserted,
-          classified: rss.classified,
-          remaining: rss.remaining,
-          errors: rss.errors
-        },
-
+        ok: youtube.ok,
+        rssDeferred: true,
         youtube,
         facebook: await facebookWork,
-
+        instagram: await instagramWork,
         durationMs: Date.now() - started
       });
-
-    } finally {
-      await facebookWork;
     }
+
+    const rss = await syncRss(s, {
+      force: false,
+      trigger: 'cron',
+      budgetMs: remaining
+    });
+
+    return NextResponse.json({
+      ok: rss.ok && youtube.ok,
+
+      rss: {
+        ok: rss.ok,
+        done: rss.done,
+        locked: rss.locked,
+        timedOut: rss.timedOut,
+        processed: rss.processed,
+        inserted: rss.inserted,
+        classified: rss.classified,
+        remaining: rss.remaining,
+        errors: rss.errors
+      },
+
+      youtube,
+      facebook: await facebookWork,
+      instagram: await instagramWork,
+
+      durationMs: Date.now() - started
+    });
+    } finally { await Promise.all([facebookWork, instagramWork]); }
 
   } catch {
     console.error('[cron] Synchronization failed');

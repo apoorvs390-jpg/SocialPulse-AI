@@ -109,7 +109,7 @@ export async function PATCH(req: Request) {
   if (!sameOrigin(req) || !(await requireAdmin())) return deny();
   const b = await req.json().catch(() => null);
   if (b?.provider === INSTAGRAM_PROVIDER && b?.enabled) {
-    return NextResponse.json({ error: 'Instagram collection is not enabled in this update.' }, { status: 409 });
+    return NextResponse.json({ error: 'Use Instagram Sync to authorize accounts and manage the schedule.' }, { status: 409 });
   }
   if (b?.provider === APIFY_FACEBOOK_PROVIDER && b?.enabled) {
     return NextResponse.json({ error: 'Apify collection is not available in this version.' }, { status: 409 });

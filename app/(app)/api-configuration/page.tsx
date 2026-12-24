@@ -88,7 +88,7 @@ export default function ApiConfig() {
                   {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ' — ' + r.last_error : ''}</p>}
                   {msg[p.id] && <p role='status' className='mu'>{msg[p.id] === 'connected' ? 'Business Discovery verified. No posts were imported.' : msg[p.id]}</p>}
                   {pn && <div className='mu'>Recent errors{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{new Date(x.at).toLocaleString()}: {x.message}</div>) : <div>None.</div>}</div>}
-                  <p className='mu'><b>Collection is not enabled yet.</b> This test does not use a paid third-party provider, purchase credits, or change billing. Meta access rules, rate limits and token expiration still apply.</p>
+                  <p className='mu'><b>Collection is opt-in.</b> Use <a href='/instagram-sync'>Instagram Sync</a> to authorize accounts, run a test and optionally enable scheduling. This connection test does not use a paid third-party provider, purchase credits, or change billing. Meta access rules, rate limits and token expiration still apply.</p>
                   <p className='mu'><a href='https://developers.facebook.com/tools/debug/accesstoken/' target='_blank' rel='noreferrer'>Check or renew token in Meta</a></p>
                 </details>
               );
