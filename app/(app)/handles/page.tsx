@@ -280,7 +280,7 @@ export default function HandleManagerPage() {
           <div><span>Active handles</span><strong>{stats.active}</strong></div>
           <div><span>Active YouTube channels</span><strong>{stats.youtube}</strong></div>
         </div>
-        <p>Automatic collection is available for YouTube when configured. Facebook supports manual tests and opt-in automatic collection for authorized public Pages. <a href="/youtube-sync">YouTube sync status</a>{canEdit && <> · <a href="/facebook-sync">Facebook sync</a></>}</p>
+        <p>Automatic collection is available for YouTube when configured. Facebook and Instagram support manual tests and opt-in automatic collection for authorized public Pages and eligible professional accounts. <a href="/youtube-sync">YouTube sync status</a>{canEdit && <> · <a href="/facebook-sync">Facebook sync</a> · <a href="/instagram-sync">Instagram sync</a></>}</p>
         {!loading && !canEdit && <p className="muted">You have read-only access to this page.</p>}
         {error && <div className="error" role="alert">{error}</div>}
         {message && <div className="success" role="status">{message}</div>}

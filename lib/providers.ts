@@ -9,7 +9,7 @@ export const APIFY_FACEBOOK_ACTOR_ID = 'KoJrdxJCTtpon81KY';
 export const PROVIDERS: Provider[] = [
   P('meta_graph', 'Facebook', 'Meta Graph API', ['token', 'base'], 'Access token. Base URL optional (default https://graph.facebook.com/v21.0).'),
   P(APIFY_FACEBOOK_PROVIDER, 'Facebook', 'Apify – Facebook Posts', ['token'], 'Save and verify a scoped Apify API token. Facebook collection is not enabled.'),
-  P('instagram_discovery', 'Instagram', 'Instagram Business Discovery', ['token'], 'Official Meta API for eligible professional accounts. Read-only verification; collection is not enabled yet.'),
+  P('instagram_discovery', 'Instagram', 'Instagram Business Discovery', ['token'], 'Official Meta API for eligible professional accounts. Read-only verification and opt-in monitoring via Instagram Sync.'),
   P('x_official', 'Twitter/X', 'Official X API', ['key', 'secret', 'token'], 'Bearer token goes in Access token. Free tier may not allow reads; the test shows the real response.'),
   P('twitterapi_io', 'Twitter/X', 'TwitterAPI.io', ['key']),
   P('weir', 'Twitter/X', 'Weir', ['key', 'base']),
