@@ -280,7 +280,7 @@ export default function HandleManagerPage() {
           <div><span>Active handles</span><strong>{stats.active}</strong></div>
           <div><span>Active YouTube channels</span><strong>{stats.youtube}</strong></div>
         </div>
-        <p>Automatic collection is available for YouTube when configured. Facebook supports manual testing for authorized public Pages. <a href="/youtube-sync">YouTube sync status</a>{canEdit && <> · <a href="/facebook-sync">Facebook manual sync</a></>}</p>
+        <p>Automatic collection is available for YouTube when configured. Facebook supports manual tests and opt-in automatic collection for authorized public Pages. <a href="/youtube-sync">YouTube sync status</a>{canEdit && <> · <a href="/facebook-sync">Facebook sync</a></>}</p>
         {!loading && !canEdit && <p className="muted">You have read-only access to this page.</p>}
         {error && <div className="error" role="alert">{error}</div>}
         {message && <div className="success" role="status">{message}</div>}
@@ -359,7 +359,7 @@ export default function HandleManagerPage() {
                     <td><strong>{h.name}</strong>{h.username && <div className="detail">{h.username}</div>}
                       {h.account_id && <div className="detail">{h.account_id}</div>}</td>
                     <td>{platformName(h.platform)}<div className="detail">
-                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : platformName(h.platform) === 'Facebook' ? 'Manual sync available' : 'Adapter pending'}
+                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : platformName(h.platform) === 'Facebook' ? 'Opt-in sync available' : 'Adapter pending'}
                     </div></td>
                     <td>{h.category || '—'}<div className="detail">{h.location || '—'}</div></td>
                     <td><span className={h.active ? 'pill active' : 'pill inactive'}>{h.active ? 'Active' : 'Inactive'}</span></td>

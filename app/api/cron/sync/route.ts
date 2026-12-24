@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { svc } from '@/lib/admin';
 import { syncRss } from '@/lib/sync';
 import { syncYoutube } from '@/lib/social-sync';
+import { syncFacebookAuto } from '@/lib/facebook-auto';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -102,6 +103,8 @@ export async function POST(req: Request) {
       );
     }
 
+    const facebookWork = syncFacebookAuto(s).catch(() => ({status:'error'}));
+    try {
     const youtube = await syncYoutube(s, {
       force: false,
       budgetMs: 16000
@@ -133,6 +136,7 @@ export async function POST(req: Request) {
         ok: youtube.ok,
         rssDeferred: true,
         youtube,
+        facebook: await facebookWork,
         durationMs: Date.now() - started
       });
     }
@@ -159,9 +163,11 @@ export async function POST(req: Request) {
       },
 
       youtube,
+      facebook: await facebookWork,
 
       durationMs: Date.now() - started
     });
+    } finally { await facebookWork; }
 
   } catch {
     console.error('[cron] Synchronization failed');
