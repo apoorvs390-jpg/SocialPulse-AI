@@ -8,8 +8,13 @@ const deny = () => NextResponse.json({ error: 'Admin only' }, { status: 403 });
 export async function GET() {
   const me = await requireAdmin();
   if (!me) return deny();
-  const { data, error } = await svc().from('profiles').select('id,email,display_name,role,created_at').order('created_at');
-  return error ? NextResponse.json({ error: error.message }, { status: 500 }) : NextResponse.json({ rows: data, me: me.id });
+  const s = svc(), { data, error } = await s.from('profiles').select('id,email,display_name,role,created_at').order('created_at');
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Accounts without a profile row (created before the sign-up trigger) would otherwise be invisible; list them as least-privilege members.
+  const have = new Set((data || []).map((r: any) => r.id)), extra: any[] = [];
+  const { data: au } = await s.auth.admin.listUsers({ page: 1, perPage: 200 });
+  for (const u of au?.users || []) if (!have.has(u.id)) extra.push({ id: u.id, email: u.email, display_name: null, role: 'viewer', created_at: u.created_at, no_profile: true });
+  return NextResponse.json({ rows: [...(data || []), ...extra], me: me.id, missing_profiles: extra.length });
 }
 
 export async function PATCH(req: Request) {

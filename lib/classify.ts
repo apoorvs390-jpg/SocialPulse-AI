@@ -1,3 +1,21 @@
+export type KW = {
+  keyword: string;
+  is_excluded: boolean;
+  kind?: string | null;
+};
+
+export type Topic = {
+  id: string;
+  name_hi: string;
+  topic_keywords?: KW[] | null;
+};
+
+export type Compiled = {
+  id: string;
+  terms: string[];
+  wterms: { t: string; w: number }[];
+  excluded: string[];
+};
 
 const N = (x: string) =>
   x
@@ -17,9 +35,10 @@ const WORD_END = new RegExp(
   'u'
 );
 
-// Unicode-aware whole-word and phrase matching.
-// Supports Hindi combining marks and English text.
-function hasWholeTerm(hay: string, term: string): boolean {
+function hasWholeTerm(
+  hay: string,
+  term: string
+): boolean {
   if (!term) return false;
 
   let from = 0;
@@ -48,60 +67,81 @@ function hasWholeTerm(hay: string, term: string): boolean {
   return false;
 }
 
-export type Topic = {
-  id: string;
-  name_hi: string;
-  topic_keywords?: {
-    keyword: string;
-    is_excluded: boolean;
-  }[] | null;
-};
-
-export type Compiled = {
-  id: string;
-  terms: string[];
-  excluded: string[];
-};
-
-// Loaded once per sync run.
-export async function loadTopics(s: any): Promise<Topic[]> {
-  const { data, error } = await s
+export async function loadTopics(
+  s: any
+): Promise<Topic[]> {
+  let r = await s
     .from('topics')
-    .select('id,name_hi,topic_keywords(keyword,is_excluded)')
+    .select(
+      'id,name_hi,topic_keywords(keyword,is_excluded,kind)'
+    )
     .eq('is_active', true);
 
-  if (error) {
+  // Compatible with databases without keyword kind.
+  if (r.error) {
+    r = await s
+      .from('topics')
+      .select(
+        'id,name_hi,topic_keywords(keyword,is_excluded)'
+      )
+      .eq('is_active', true);
+  }
+
+  if (r.error) {
     console.error(
       '[classify] cannot load topics:',
-      error.message
+      r.error.message
     );
     return [];
   }
 
-  return data || [];
+  return r.data || [];
 }
 
-export function compileTopics(topics: Topic[]): Compiled[] {
+export function compileTopics(
+  topics: Topic[]
+): Compiled[] {
   return topics.map((t) => {
     const kws = t.topic_keywords || [];
+    const weights = new Map<string, number>();
 
-    const nameTerms = t.name_hi
+    const add = (raw: string, weight: number) => {
+      const k = N(raw);
+
+      if (k.length >= 2) {
+        weights.set(
+          k,
+          Math.max(weights.get(k) ?? 0, weight)
+        );
+      }
+    };
+
+    t.name_hi
       .split('[')[0]
       .split(/[,/()-]+/)
       .map((x) => x.trim())
-      .filter((x) => x.length >= 3);
+      .filter((x) => x.length >= 3)
+      .forEach((x) => add(x, 0.5));
 
-    const positiveTerms = kws
-      .filter((k) => !k.is_excluded)
-      .map((k) => k.keyword);
-
-    const terms = [
-      ...new Set(
-        [...nameTerms, ...positiveTerms]
-          .map(N)
-          .filter((x) => x.length >= 2)
+    kws
+      .filter(
+        (k) =>
+          !k.is_excluded &&
+          k.kind !== 'hashtag'
       )
-    ];
+      .forEach((k) =>
+        add(
+          k.keyword,
+          N(k.keyword).includes(' ') ? 1 : 0.7
+        )
+      );
+
+    const wterms = [...weights].map(
+      ([term, weight]) => ({
+        t: term,
+        w: weight
+      })
+    );
 
     const excluded = [
       ...new Set(
@@ -114,14 +154,13 @@ export function compileTopics(topics: Topic[]): Compiled[] {
 
     return {
       id: t.id,
-      terms,
+      terms: wterms.map((x) => x.t),
+      wterms,
       excluded
     };
   });
 }
 
-// Match complete Unicode words and phrases.
-// Preserve primary-topic scoring and multiple matches.
 export function matchTopics(
   compiled: Compiled[],
   text: string
@@ -171,8 +210,6 @@ export function matchTopics(
   return rows;
 }
 
-// Single-article helper.
-// Existing database integration is preserved.
 export async function classifyWith(
   s: any,
   newsId: string,

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase-browser';
 
 const sup = supabaseBrowser();
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 50;
 
 const blank = {
   title: '',
@@ -24,6 +24,11 @@ export default function News() {
   const [q, setQ] = useState('');
   const [fs, setFs] = useState('');
   const [ft, setFt] = useState('');
+  const [fp, setFp] = useState('');
+  const [fpr, setFpr] = useState('');
+  // The older development branch added priority metadata. Do not query an
+  // optional database column until its presence has been verified.
+  const [priorityAvailable, setPriorityAvailable] = useState(false);
 
   const [ed, setEd] = useState<any>(null);
   const [msg, setMsg] = useState('');
@@ -79,6 +84,14 @@ export default function News() {
           r = r.eq('sentiment', fs);
         }
 
+        if (fp) {
+          r = r.eq('platform', fp);
+        }
+
+        if (priorityAvailable && fpr) {
+          r = r.eq('priority', fpr);
+        }
+
         if (ft === '_u') {
           r = r.is('news_topic_matches', null);
         } else if (ft) {
@@ -122,7 +135,7 @@ export default function News() {
     return () => {
       cancelled = true;
     };
-  }, [q, fs, ft, page, refresh]);
+  }, [q, fs, ft, fp, fpr, priorityAvailable, page, refresh]);
 
   useEffect(() => {
     (async () => {
@@ -146,6 +159,16 @@ export default function News() {
         .order('position');
 
       setTopics(t || []);
+
+      try {
+        const { error: priorityError } = await sup
+          .from('news_items')
+          .select('priority')
+          .limit(1);
+        setPriorityAvailable(!priorityError);
+      } catch {
+        setPriorityAvailable(false);
+      }
     })();
   }, []);
 
@@ -405,7 +428,8 @@ export default function News() {
                   'RSS',
                   'Facebook',
                   'Instagram',
-                  'X'
+                  'X',
+                  'YouTube'
                 ].map((x) => (
                   <option key={x}>
                     {x}
@@ -545,6 +569,34 @@ export default function News() {
               ))}
             </select>
           </label>
+
+          <label>
+            Platform
+            <select value={fp} onChange={(e) => {
+              setFp(e.target.value);
+              setPage(0);
+            }}>
+              <option value=''>All</option>
+              {['Manual', 'RSS', 'Facebook', 'Instagram', 'X', 'YouTube'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+
+          {priorityAvailable && (
+            <label>
+              Priority
+              <select value={fpr} onChange={(e) => {
+                setFpr(e.target.value);
+                setPage(0);
+              }}>
+                <option value=''>All</option>
+                {['high', 'medium', 'low', 'general'].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         <h3>
@@ -648,6 +700,9 @@ export default function News() {
                     n.published_at
                   ).toLocaleString()} ·{' '}
                   {n.sentiment}
+                  {priorityAvailable && n.priority
+                    ? ` · ${n.priority}${n.relevance_score != null ? ' ' + n.relevance_score : ''}`
+                    : ''} 
                 </span>
 
                 <div>
