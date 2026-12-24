@@ -20,3 +20,43 @@ export function buildTest(p: string, s: any, row: any): { url: string; headers?:
     default: return null;
   }
 }
+
+
+export type ApifyIdentityResult = {
+  status: 'connected' | 'failed' | 'rate_limited';
+  error: string | null;
+};
+
+// Accept a single opaque token, never a full URL, header, or value with whitespace/control characters.
+export function validApifyToken(token: unknown): token is string {
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{10,512}$/.test(token);
+}
+
+// Authenticated identity endpoint explicitly supports limited-permission Apify tokens.
+// This verifies the token only, not Actor run permissions, billing, or collection authorization.
+// https://docs.apify.com/api/v2/users-me-identity-get
+export async function testApifyIdentity(
+  token: unknown,
+  request: typeof fetch = fetch
+): Promise<ApifyIdentityResult> {
+  const failed = (error: string): ApifyIdentityResult => ({ status: 'failed', error });
+  if (!validApifyToken(token)) return failed('Enter a valid Apify API token.');
+  try {
+    const response = await request('https://api.apify.com/v2/users/me/identity', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000)
+    });
+    // Never return or log the remote body, account identifier, token, or raw exception.
+    if (response.status === 429) return { status: 'rate_limited', error: 'Apify rate limit reached. Try again later.' };
+    if (response.status === 401 || response.status === 403) return failed('Apify rejected the token (HTTP ' + response.status + '). Check that it is valid and has not expired.');
+    if (!response.ok) return failed('Apify returned HTTP ' + response.status + '.');
+    const body = await response.json();
+    if (typeof body?.data?.id !== 'string' || !body.data.id.trim()) return failed('Apify returned an unexpected identity response.');
+    return { status: 'connected', error: null };
+  } catch {
+    return failed('Apify connection failed or timed out. Try again.');
+  }
+}
