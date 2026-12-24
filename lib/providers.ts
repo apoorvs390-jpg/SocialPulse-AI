@@ -9,7 +9,7 @@ export const APIFY_FACEBOOK_ACTOR_ID = 'KoJrdxJCTtpon81KY';
 export const PROVIDERS: Provider[] = [
   P('meta_graph', 'Facebook', 'Meta Graph API', ['token', 'base'], 'Access token. Base URL optional (default https://graph.facebook.com/v21.0).'),
   P(APIFY_FACEBOOK_PROVIDER, 'Facebook', 'Apify – Facebook Posts', ['token'], 'Save and verify a scoped Apify API token. Facebook collection is not enabled.'),
-  P('instagram_discovery', 'Instagram', 'Instagram Business Discovery', ['token', 'base'], 'Needs Meta approval. Credentials can be saved; testing is not implemented.'),
+  P('instagram_discovery', 'Instagram', 'Instagram Business Discovery', ['token'], 'Official Meta API for eligible professional accounts. Read-only verification; collection is not enabled yet.'),
   P('x_official', 'Twitter/X', 'Official X API', ['key', 'secret', 'token'], 'Bearer token goes in Access token. Free tier may not allow reads; the test shows the real response.'),
   P('twitterapi_io', 'Twitter/X', 'TwitterAPI.io', ['key']),
   P('weir', 'Twitter/X', 'Weir', ['key', 'base']),
@@ -36,5 +36,5 @@ export const PROVIDERS: Provider[] = [
 ];
 
 // Providers with a connection-test adapter (Apify uses the authenticated identity endpoint).
-export const TESTABLE = new Set(['meta_graph', APIFY_FACEBOOK_PROVIDER, 'x_official', 'youtube_api', 'gemini', 'groq', 'openrouter', 'cerebras', 'mistral', 'huggingface', 'ollama', 'newsapi', 'newsdata', 'gnews', 'thenewsapi']);
+export const TESTABLE = new Set(['meta_graph', APIFY_FACEBOOK_PROVIDER, 'instagram_discovery', 'x_official', 'youtube_api', 'gemini', 'groq', 'openrouter', 'cerebras', 'mistral', 'huggingface', 'ollama', 'newsapi', 'newsdata', 'gnews', 'thenewsapi']);
 export const RSS_PROVIDERS = new Set(['youtube_rss', 'google_news_rss', 'website_rss']);
