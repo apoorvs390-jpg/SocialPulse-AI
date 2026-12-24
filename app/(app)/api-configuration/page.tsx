@@ -75,7 +75,7 @@ export default function ApiConfig() {
                   {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ` — ${r.last_error}` : ''}</p>}
                   {msg[p.id] && <p role='status' className='mu'>{msg[p.id] === 'connected' ? 'Apify token verified. No Actor was started.' : msg[p.id]}</p>}
                   {pn && <div className='mu'>Recent errors{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{new Date(x.at).toLocaleString()}: {x.message}</div>) : <div>None.</div>}</div>}
-                  <p className='mu'><b>Automatic collection disabled.</b> Use <a href="/facebook-sync">Facebook manual sync</a> for an authorized Page, with a per-run cap and the free-plan confirmation.</p>
+                  <p className='mu'><b>Collection is opt-in.</b> Use <a href="/facebook-sync">Facebook sync</a> for manual tests or to enable automatic collection for authorized Pages, with shared caps and free-plan confirmation.</p>
                 </details>
               );
             }

@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Handle = { id: string; name: string; page: string | null; active: boolean };
-type Attempt = { id: string; handle_name: string; page_url: string; status: string; started_at: string; finished_at: string | null; examined: number; relevant: number; inserted: number; duplicates: number; message: string | null };
-type Status = { verified: boolean; handles: Handle[]; attempts: Attempt[]; reservedCents: number };
+type Attempt = { id: string; handle_name: string; page_url: string; status: string; trigger_mode: 'manual'|'auto'; started_at: string; finished_at: string | null; examined: number; relevant: number; inserted: number; duplicates: number; message: string | null };
+type Consent = {handleId:string;page:string;authorizedAt:string;valid:boolean};
+type Auto = {enabled:boolean;reason:string;confirmedUntil:string|null;lastCheckedAt:string|null;lastStatus:string|null;consents:Consent[]};
+type Status = { verified: boolean; handles: Handle[]; attempts: Attempt[]; reservedCents: number; auto:Auto };
 const endpoint = '/api/facebook-sync';
 const pending = (a: Attempt) => ['reserved','started','unknown'].includes(a.status);
+const autoLabels:Record<string,string>={paused:'Paused',ready:'Ready',confirmation_expired:'Free-plan confirmation expired',credential_changed:'Token changed or unverified',awaiting_cron:'Awaiting scheduled sync',daily_wait:'Waiting for the next daily slot',budget_reached:'Reservation limit reached',check_previous_run:'Resolve previous run',no_authorized_pages:'No authorized active Pages',started:'Actor started',complete:'Import completed',cancelled:'Import cancelled',failed:'Actor failed',poll_error:'Could not check run',reservation_error:'Reservation failed',database_error:'Database unavailable',error:'Sync error'};
+const autoLabel=(s:string|null)=>s?(autoLabels[s]||s.replace(/_/g,' ')):'Not checked yet';
 const money = (cents: number) => '$' + (cents / 100).toFixed(2);
 
 export default function FacebookSync() {
@@ -17,6 +21,9 @@ export default function FacebookSync() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [autoSelected,setAutoSelected]=useState('');
+  const [autoAuthorized,setAutoAuthorized]=useState(false);
+  const [autoFreePlan,setAutoFreePlan]=useState(false);
   const [closeConfirmed, setCloseConfirmed] = useState(false);
   const lock = useRef(false);
   const load = useCallback(async () => {
@@ -34,6 +41,8 @@ export default function FacebookSync() {
   useEffect(() => { void load(); },[load]);
   const handles = (data?.handles || []).filter(h => h.active && h.page);
   const h = handles.find(h => h.id === selected);
+  const autoHandle=handles.find(x=>x.id===autoSelected);
+  const auto=data?.auto;
   const unresolved = data?.attempts.find(pending);
   const latest = data?.attempts[0];
   const cooling = !!latest && Date.now() - Date.parse(latest.started_at) < 900000;
@@ -69,7 +78,7 @@ export default function FacebookSync() {
     <div style={{display:'grid',gap:16}}>
       <div className="card banner">
         <h1>Facebook news monitoring</h1>
-        <p>Manual collection from authorized public Facebook Pages. Automatic scheduling is off.</p>
+        <p>Collect news from authorized public Facebook Pages. Manual and optional automatic sync.</p>
       </div>
       <div className="card">
         <p><a href="/handles">Handle Manager</a>{' · '}<a href="/api-configuration">API Configuration</a>{' · '}<a href="/news">Live News Feed</a></p>
@@ -106,9 +115,46 @@ export default function FacebookSync() {
           <button disabled={busy} onClick={()=>void load()}>Refresh status</button>
         </>}
       </div>
+      {data&&auto&&<div className="card">
+        <h3>Automatic Facebook sync</h3>
+        <div className="f">
+          <div><b>Schedule</b><p style={{color:auto.enabled&&auto.reason==='ready'?'#166534':'#92400e'}}>{auto.enabled?autoLabel(auto.reason):'Paused'}</p></div>
+          <div><b>Free-plan confirmation valid until</b><p>{auto.confirmedUntil?new Date(auto.confirmedUntil).toLocaleString():'Not confirmed'}</p></div>
+          <div><b>Last automatic check</b><p>{auto.lastCheckedAt?new Date(auto.lastCheckedAt).toLocaleString():'Not checked yet'}</p></div>
+          <div><b>Last outcome</b><p>{autoLabel(auto.lastStatus)}</p></div>
+        </div>
+        <p className="mu">At most one automatic run every 24 hours across all authorized Pages, using the existing scheduled sync. Pages rotate by least recent attempt. Manual attempts delay the next automatic run. Up to 5 text posts from the previous 24 hours are examined per run, so some posts may be missed, especially with multiple Pages.</p>
+        <h4>Authorize a Page</h4>
+        <label className="w">Facebook Page
+          <select value={autoSelected} disabled={busy} onChange={e=>{setAutoSelected(e.target.value);setAutoAuthorized(false);}}>
+            <option value="">Select an active Facebook Page</option>
+            {handles.map(x=><option key={x.id} value={x.id}>{x.name} — {x.page}</option>)}
+          </select>
+        </label>
+        <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}>
+          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoAuthorized} disabled={busy||!autoHandle} onChange={e=>setAutoAuthorized(e.target.checked)} />
+          I have permission for automated collection from this public Facebook Page, including any permission required by Meta. This is not a personal profile or group.
+        </label>
+        <button disabled={busy||!autoHandle||!autoAuthorized||!!auto.consents.find(c=>c.handleId===autoHandle?.id&&c.valid)} onClick={()=>{if(autoHandle&&autoAuthorized){setAutoAuthorized(false);void request({action:'auto_consent',handleId:autoHandle.id,page:autoHandle.page,allowed:true,authorized:true});}}}>Authorize for automatic sync</button>
+        <h4>Authorized Pages</h4>
+        {!auto.consents.length?<p className="mu">No Pages authorized for automatic sync.</p>:auto.consents.map(c=><div key={c.handleId} style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',padding:'8px 0',borderBottom:'1px solid #e2e8f0'}}>
+          <div style={{flex:1}}>{data.handles.find(x=>x.id===c.handleId)?.name||c.page} — {c.valid?'Authorized':'Inactive or changed; authorize again'}<p className="mu">{c.page}</p></div>
+          <button disabled={busy} onClick={()=>void request({action:'auto_consent',handleId:c.handleId,allowed:false})}>Revoke</button>
+        </div>)}
+        <h4>Enable or pause</h4>
+        <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}>
+          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoFreePlan} disabled={busy} onChange={e=>setAutoFreePlan(e.target.checked)} />
+          I checked my Apify account is on the Free plan with its $5 limit and no paid billing. I will not upgrade or enable paid billing while automatic collection is active.
+        </label>
+        <p className="mu"><a href="https://console.apify.com/billing/limits" target="_blank" rel="noreferrer">Check Apify limits</a>. Confirm again every 30 days or after replacing the token. The shared $4.50 reservation cap is not a live Apify balance; other account usage is not included.</p>
+        <button className="pb" disabled={busy||!data.verified||!autoFreePlan||!auto.consents.some(c=>c.valid)} onClick={()=>{setAutoFreePlan(false);void request({action:'auto_schedule',enabled:true,freePlan:true});}}>{auto.enabled?'Renew free-plan confirmation':'Enable automatic sync'}</button>{' '}
+        <button disabled={busy||!auto.enabled} onClick={()=>void request({action:'auto_schedule',enabled:false})}>Pause automatic sync</button>{' '}
+        <button disabled={busy} onClick={()=>void load()}>Refresh status</button>
+        <p className="mu">Pausing prevents future automatic reservations. A run already reserved or started may finish. Check pending attempts below.</p>
+      </div>}
       {unresolved&&<div className="card">
         <h3>Pending attempt — {unresolved.handle_name}</h3>
-        <p>Status: {unresolved.status}. {unresolved.message}</p>
+        <p>Status: {unresolved.status} ({unresolved.trigger_mode==='auto'?'Automatic':'Manual'}). {unresolved.message}</p>
         {unresolved.status==='started'&&<button className="pb" disabled={busy} onClick={()=>void request({action:'poll',attemptId:unresolved.id})}>Check result / import</button>}
         <p><a href="https://console.apify.com/actors/runs" target="_blank" rel="noreferrer">Check Apify Runs</a></p>
         {closeReady&&<>
@@ -119,10 +165,10 @@ export default function FacebookSync() {
       </div>}
       {data&&<div className="card" style={{overflowX:'auto'}}>
         <h3>Recent attempts</h3>
-        {!data.attempts.length?<p className="mu">No manual attempts yet.</p>:<table style={{width:'100%',minWidth:680,textAlign:'left',borderCollapse:'collapse'}}>
-          <thead><tr>{['Page','Started','Status','Examined','Matched','Saved','Duplicates'].map(x=><th key={x} style={{padding:8}}>{x}</th>)}</tr></thead>
+        {!data.attempts.length?<p className="mu">No attempts yet.</p>:<table style={{width:'100%',minWidth:680,textAlign:'left',borderCollapse:'collapse'}}>
+          <thead><tr>{['Page','Mode','Started','Status','Examined','Matched','Saved','Duplicates'].map(x=><th key={x} style={{padding:8}}>{x}</th>)}</tr></thead>
           <tbody>{data.attempts.slice(0,15).map(a=><tr key={a.id} style={{borderTop:'1px solid #e2e8f0'}}>
-            <td style={{padding:8}}>{a.handle_name}</td><td>{new Date(a.started_at).toLocaleString()}</td><td>{a.status}</td><td>{a.examined}</td><td>{a.relevant}</td><td>{a.inserted}</td><td>{a.duplicates}</td>
+            <td style={{padding:8}}>{a.handle_name}</td><td>{a.trigger_mode==='auto'?'Automatic':'Manual'}</td><td>{new Date(a.started_at).toLocaleString()}</td><td>{a.status}</td><td>{a.examined}</td><td>{a.relevant}</td><td>{a.inserted}</td><td>{a.duplicates}</td>
           </tr>)}</tbody>
         </table>}
       </div>}
