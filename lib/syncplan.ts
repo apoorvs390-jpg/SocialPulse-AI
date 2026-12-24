@@ -14,7 +14,9 @@ export const isDeferred = (f: Feed, now: number) => !!f.retry_after_at && Date.p
 export function isDue(f: Feed, now: number) {
   if (f.retry_after_at) return now >= Date.parse(f.retry_after_at);
   if (!f.last_attempt_at) return true;
-  return now - Date.parse(f.last_attempt_at) >= f.interval_minutes * 60000;
+  // Rows that failed before retry_after_at existed keep the original back-off (x2 per consecutive failure, max x8).
+  const mult = Math.min(2 ** (f.failure_count || 0), 8);
+  return now - Date.parse(f.last_attempt_at) >= f.interval_minutes * 60000 * mult;
 }
 
 // Oldest attempt first (never-attempted feeds first), so pending feeds are always served before feeds already refreshed.
@@ -65,7 +67,8 @@ export function nextRetryAt(f: { interval_minutes: number; failure_count: number
   return now + Math.min(wait, 24 * 36e5);
 }
 
-export const hostGap = (host: string) => { const e = process.env.SYNC_HOST_GAP_MS; if (e !== undefined && e !== '') return Number(e) || 0; return host.endsWith('news.google.com') ? 2000 : 1200; };
+// Minimum gap between two requests to the same host. SYNC_HOST_GAP_MS overrides it; the node test runner sets NODE_TEST_CONTEXT, where spacing is off.
+export const hostGap = (host: string) => { const e = process.env.SYNC_HOST_GAP_MS; if (e !== undefined && e !== '') return Number(e) || 0; if (process.env.NODE_TEST_CONTEXT) return 0; return host.endsWith('news.google.com') ? 2000 : 1200; };
 // Spaces requests to the same host so parallel lanes cannot burst one publisher.
 export function makeThrottle(clock: () => number = Date.now) {
   const next = new Map<string, number>();

@@ -8,15 +8,22 @@ const blank = { title: '', body: '', source: '', url: '', platform: 'Manual', se
 export default function News() {
   const [items, setItems] = useState<any[]>([]), [topics, setTopics] = useState<any[]>([]), [role, setRole] = useState('');
   const [q, setQ] = useState(''), [fs, setFs] = useState(''), [ft, setFt] = useState(''), [ed, setEd] = useState<any>(null), [msg, setMsg] = useState(''), [f, setF] = useState<any>(blank);
+  const [page, setPage] = useState(1), [total, setTotal] = useState(0), [fp, setFp] = useState(''), [fpr, setFpr] = useState('');
+  const PAGE = 50;
   const canEdit = role === 'admin' || role === 'editor';
+  // Every filter runs in the database BEFORE paging, so totals and pages cover all stored articles (not just the newest 200).
   const load = useCallback(async () => {
-    let r = sup.from('news_items').select('*,news_topic_matches(is_primary,topic_id,matched_terms,topics(name_hi))').order('published_at', { ascending: false }).limit(200);
+    const inner = ft && ft !== '_u' ? '!inner' : '';
+    let r = sup.from('news_items').select(`*,news_topic_matches${inner}(is_primary,topic_id,matched_terms,relevance_score,topics(name_hi))`, { count: 'exact' }).order('published_at', { ascending: false }).range((page - 1) * PAGE, page * PAGE - 1);
     const c = q.replace(/[,()%*]/g, ' ').trim();
     if (c) r = r.or(`title.ilike.%${c}%,body.ilike.%${c}%,source.ilike.%${c}%`);
     if (fs) r = r.eq('sentiment', fs);
-    const { data, error } = await r;
-    if (error) setMsg(error.message); else setItems(data || []);
-  }, [q, fs]);
+    if (fp) r = r.eq('platform', fp);
+    if (fpr) r = r.eq('priority', fpr);
+    if (ft === '_u') r = r.or('priority.is.null,priority.eq.general'); else if (ft) r = r.eq('news_topic_matches.topic_id', ft);
+    const { data, error, count } = await r;
+    if (error) setMsg(error.message); else { setItems(data || []); setTotal(count ?? 0); }
+  }, [q, fs, ft, fp, fpr, page]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     (async () => {
@@ -37,7 +44,7 @@ export default function News() {
     const { error } = await sup.from('news_items').delete().eq('id', id);
     if (error) setMsg(error.message); else load();
   }
-  const shown = items.filter((n) => !ft || (ft === '_u' ? !n.news_topic_matches.length : n.news_topic_matches.some((m: any) => m.topic_id === ft)));
+  const shown = items;
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
   return (
     <>
@@ -57,14 +64,16 @@ export default function News() {
       ) : <div className='card mu'>Your role ({role || 'unknown'}) is read-only. {msg}</div>}
       <div className='card' style={{ marginTop: 16 }}>
         <div className='f' style={{ marginBottom: 10 }}>
-          <label>Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder='headline, text or source' /></label>
-          <label>Sentiment<select value={fs} onChange={(e) => setFs(e.target.value)}><option value=''>All</option>{['positive', 'negative', 'neutral', 'unclassified'].map((x) => <option key={x}>{x}</option>)}</select></label>
-          <label>Topic<select value={ft} onChange={(e) => setFt(e.target.value)}><option value=''>All</option><option value='_u'>Unclassified</option>{topics.map((t) => <option key={t.id} value={t.id}>{t.name_hi}</option>)}</select></label>
+          <label>Search<input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder='headline, text or source' /></label>
+          <label>Sentiment<select value={fs} onChange={(e) => { setFs(e.target.value); setPage(1); }}><option value=''>All</option>{['positive', 'negative', 'neutral', 'unclassified'].map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label>Topic<select value={ft} onChange={(e) => { setFt(e.target.value); setPage(1); }}><option value=''>All</option><option value='_u'>No subject match</option>{topics.map((t) => <option key={t.id} value={t.id}>{t.name_hi}</option>)}</select></label>
+          <label>Platform<select value={fp} onChange={(e) => { setFp(e.target.value); setPage(1); }}><option value=''>All</option>{['Manual', 'RSS', 'Facebook', 'Instagram', 'X', 'YouTube'].map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label>Priority<select value={fpr} onChange={(e) => { setFpr(e.target.value); setPage(1); }}><option value=''>All</option>{['high', 'medium', 'low', 'general'].map((x) => <option key={x}>{x}</option>)}</select></label>
         </div>
-        <h3>News ({shown.length})</h3>
+        <h3>News ({total.toLocaleString()} matching · page {page} of {Math.max(1, Math.ceil(total / PAGE))})</h3>
         {shown.length ? shown.map((n) => (
           <div className='item' key={n.id}>
-            <b>{n.title}</b> <span className='mu'>{n.source} · {n.platform} · {new Date(n.published_at).toLocaleString()} · {n.sentiment}</span>
+            <b>{n.title}</b> <span className='mu'>{n.source} · {n.platform} · {new Date(n.published_at).toLocaleString()} · {n.sentiment}{n.priority ? ` · ${n.priority}${n.relevance_score != null ? ' ' + n.relevance_score : ''}` : ''}</span>
             <div>{(n.body || '').slice(0, 240)}</div>
             <div>
               {n.news_topic_matches.length ? n.news_topic_matches.map((m: any) => <span key={m.topic_id} className='tag' title={`matched: ${(m.matched_terms || []).join(', ')}`}>{m.is_primary ? '★ ' : ''}{m.topics?.name_hi}</span>) : <span className='tag'>Unclassified</span>}{' '}
@@ -73,6 +82,7 @@ export default function News() {
             </div>
           </div>
         )) : <div className='em'>No news found.</div>}
+        <p style={{ display: 'flex', gap: 8 }}><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><button disabled={page * PAGE >= total} onClick={() => setPage(page + 1)}>Next</button></p>
       </div>
     </>
   );
