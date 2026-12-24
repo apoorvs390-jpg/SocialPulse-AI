@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
 import { decrypt, redact } from '@/lib/crypto';
 import { buildTest, testApifyIdentity } from '@/lib/tests';
+import { INSTAGRAM_PROVIDER, testInstagramDiscovery } from '@/lib/instagram-discovery';
 import { APIFY_FACEBOOK_PROVIDER } from '@/lib/providers';
 import { consume } from '@/lib/usage';
 import { safeFetch } from '@/lib/ssrf';
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
   try { sec = row.secret_blob ? decrypt(row.secret_blob) : {}; } catch { return NextResponse.json({ error: 'Cannot decrypt stored credentials' }, { status: 500 }); }
   const fin = async (status: string, err: string | null) => {
     const patch = { status, last_test_at: new Date().toISOString(), last_error: err };
-    if (provider === APIFY_FACEBOOK_PROVIDER) {
+    if (provider === APIFY_FACEBOOK_PROVIDER || provider === INSTAGRAM_PROVIDER) {
       // Do not mark a replacement token as verified if it changed during this request.
       const { data: updated, error: writeError } = await s.from('provider_configs')
         .update({ ...patch, enabled: false }).eq('provider', provider)
@@ -33,6 +34,10 @@ export async function POST(req: Request) {
   };
   if (provider === APIFY_FACEBOOK_PROVIDER) {
     const result = await testApifyIdentity(sec.token);
+    return fin(result.status, result.error);
+  }
+  if (provider === INSTAGRAM_PROVIDER) {
+    const result = await testInstagramDiscovery(row.model, sec.token);
     return fin(result.status, result.error);
   }
   const t = buildTest(provider, sec, row);

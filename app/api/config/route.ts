@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
 import { encrypt, decrypt } from '@/lib/crypto';
 import { APIFY_FACEBOOK_PROVIDER, PROVIDERS } from '@/lib/providers';
+import { INSTAGRAM_PROVIDER, validInstagramId, validInstagramToken } from '@/lib/instagram-discovery';
 import { validApifyToken } from '@/lib/tests';
 import { checkUrl } from '@/lib/ssrf';
 
@@ -59,6 +60,33 @@ export async function PUT(req: Request) {
       ? NextResponse.json({ error: 'Could not save the Apify configuration.' }, { status: 500 })
       : NextResponse.json({ ok: true });
   }
+  if (b.provider === INSTAGRAM_PROVIDER) {
+    // Existing provider_configs.model stores this provider's non-secret account ID.
+    // No schema change; the generic base URL and enable switches do not apply.
+    const accountId = typeof b.instagram_user_id === 'string' ? b.instagram_user_id.trim() : '';
+    if (!validInstagramId(accountId)) return NextResponse.json({ error: 'Enter your Instagram professional account ID.' }, { status: 400 });
+    const { data: old, error: readError } = await s.from('provider_configs')
+      .select('secret_blob').eq('provider', INSTAGRAM_PROVIDER).maybeSingle();
+    if (readError) return NextResponse.json({ error: 'Could not read the Instagram configuration.' }, { status: 500 });
+    let token = typeof b.token === 'string' ? b.token.trim() : '';
+    if (!token && old?.secret_blob) {
+      try { token = decrypt(old.secret_blob)?.token || ''; }
+      catch { return NextResponse.json({ error: 'Stored Meta token cannot be decrypted. Enter it again.' }, { status: 400 }); }
+    }
+    if (!validInstagramToken(token)) return NextResponse.json({ error: 'Enter a valid Meta user access token.' }, { status: 400 });
+    let blob: string;
+    try { blob = encrypt({ token }); }
+    catch { return NextResponse.json({ error: 'Credential encryption is unavailable.' }, { status: 500 }); }
+    const { error } = await s.from('provider_configs').upsert({
+      provider: INSTAGRAM_PROVIDER, secret_blob: blob, last4: token.slice(-4),
+      enabled: false, status: 'untested', base_url: null, model: accountId,
+      sync_minutes: 60, daily_limit: null, monthly_limit: null,
+      last_test_at: null, last_error: null, updated_at: new Date().toISOString()
+    });
+    return error
+      ? NextResponse.json({ error: 'Could not save the Instagram configuration.' }, { status: 500 })
+      : NextResponse.json({ ok: true });
+  }
   const base = String(b.base_url || '').trim();
   if (base) { try { await checkUrl(base); } catch (e: any) { return NextResponse.json({ error: 'Base URL rejected: ' + e.message }, { status: 400 }); } }
   const int = (x: any) => { const n = parseInt(x, 10); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -80,6 +108,9 @@ export async function PUT(req: Request) {
 export async function PATCH(req: Request) {
   if (!sameOrigin(req) || !(await requireAdmin())) return deny();
   const b = await req.json().catch(() => null);
+  if (b?.provider === INSTAGRAM_PROVIDER && b?.enabled) {
+    return NextResponse.json({ error: 'Instagram collection is not enabled in this update.' }, { status: 409 });
+  }
   if (b?.provider === APIFY_FACEBOOK_PROVIDER && b?.enabled) {
     return NextResponse.json({ error: 'Apify collection is not available in this version.' }, { status: 409 });
   }
