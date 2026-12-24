@@ -1,12 +1,13 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { PROVIDERS, TESTABLE, RSS_PROVIDERS } from '@/lib/providers';
+import { APIFY_FACEBOOK_ACTOR_ID, APIFY_FACEBOOK_PROVIDER, PROVIDERS, TESTABLE, RSS_PROVIDERS } from '@/lib/providers';
 
 const LBL: any = { key: 'API key', secret: 'API secret', token: 'Access token', base: 'Base URL', model: 'Model' };
 const COL: any = { connected: '#16A34A', failed: '#EF4444', rate_limited: '#F59E0B', suspended_quota: '#F59E0B', untested: '#64748B', not_implemented: '#64748B' };
 
 export default function ApiConfig() {
   const [rows, setRows] = useState<any>({}), [f, setF] = useState<any>({}), [msg, setMsg] = useState<any>({}), [panel, setPanel] = useState<any>({}), [err, setErr] = useState('');
+  const [apifyBusy, setApifyBusy] = useState(false);
   const load = useCallback(async () => {
     const r = await fetch('/api/config'), j = await r.json();
     if (!r.ok) return setErr(r.status === 403 ? 'This page is for administrators only.' : j.error || 'Failed to load');
@@ -23,13 +24,20 @@ export default function ApiConfig() {
   async function save(p: string) {
     const x = f[p] || {};
     const { ok, j } = await call('/api/config', 'PUT', { provider: p, key: x.key, secret: x.secret, token: x.token, header_name: x.header_name, header_value: x.header_value, base_url: val(p, 'base_url'), model: val(p, 'model'), sync_minutes: val(p, 'sync_minutes'), daily_limit: val(p, 'daily_limit'), monthly_limit: val(p, 'monthly_limit') });
-    say(p, ok ? 'Saved (encrypted on the server).' : j.error); if (ok) { setF((o: any) => ({ ...o, [p]: {} })); load(); }
+    say(p, ok ? 'Saved (encrypted on the server).' : j.error); if (ok) { setF((o: any) => ({ ...o, [p]: {} })); await load(); }
   }
-  async function test(p: string) { say(p, 'Testing…'); const { j } = await call('/api/config/test', 'POST', { provider: p }); say(p, j.error ? `${j.status || 'error'}: ${j.error}` : j.status); load(); }
+  async function test(p: string) { say(p, 'Testing…'); const { j } = await call('/api/config/test', 'POST', { provider: p }); say(p, j.error ? `${j.status || 'error'}: ${j.error}` : j.status); await load(); }
   async function toggle(p: string) { const { ok, j } = await call('/api/config', 'PATCH', { provider: p, enabled: !rows[p]?.enabled }); if (!ok) say(p, j.error); load(); }
-  async function remove(p: string) { if (!confirm('Delete this configuration and its stored credentials?')) return; const { ok, j } = await call('/api/config?provider=' + p, 'DELETE'); say(p, ok ? 'Deleted.' : j.error); load(); }
+  async function remove(p: string) { if (!confirm('Delete this configuration and its stored credentials?')) return; const { ok, j } = await call('/api/config?provider=' + p, 'DELETE'); say(p, ok ? 'Deleted.' : j.error); if (ok && p === APIFY_FACEBOOK_PROVIDER) { setF((o: any) => ({ ...o, [p]: {} })); setPanel((o: any) => ({ ...o, [p]: undefined })); } await load(); }
   async function sync(p: string) { say(p, 'Syncing…'); const { ok, j } = await call('/api/sync', 'POST'); say(p, ok ? `Feeds: ${j.feeds}, new: ${j.inserted}, skipped: ${j.skipped}, errors: ${j.errors}` : j.error); }
   async function view(p: string, v: string) { const r = await fetch(`/api/config?view=${v}&provider=${p}`), j = await r.json(); setPanel((o: any) => ({ ...o, [p]: { v, rows: j.rows || [] } })); }
+  async function apifyAction(action: () => Promise<void>) {
+    if (apifyBusy) return;
+    setApifyBusy(true);
+    try { await action(); }
+    catch { say(APIFY_FACEBOOK_PROVIDER, 'Request failed. Please try again.'); }
+    finally { setApifyBusy(false); }
+  }
   if (err) return <div className='card'>{err}</div>;
   const groups = [...new Set(PROVIDERS.map((p) => p.group))];
   return (
@@ -39,6 +47,38 @@ export default function ApiConfig() {
         <div key={g}><h3 style={{ marginTop: 24 }}>{g}</h3>
           <div className='tl'>{PROVIDERS.filter((p) => p.group === g).map((p) => {
             const r = rows[p.id], pn = panel[p.id], rss = RSS_PROVIDERS.has(p.id);
+            if (p.id === APIFY_FACEBOOK_PROVIDER) {
+              const pendingToken = f[p.id]?.token || '';
+              const status = r?.status === 'connected' ? 'token verified' : r?.status || 'not configured';
+              return (
+                <details className='card' key={p.id}>
+                  <summary style={{ cursor: 'pointer' }}>
+                    <b>{p.label}</b> <span className='pill' style={{ background: '#F1F5F9', color: COL[r?.status] || '#64748B' }}>{status}</span>
+                  </summary>
+                  <p className='mu'>Save a limited-permission Apify token, then test whether Apify accepts it. No Facebook posts are collected.</p>
+                  <div className='f' style={{ marginTop: 8 }}>
+                    <label className='w'>Apify API token
+                      <input type='password' autoComplete='new-password' spellCheck={false} disabled={apifyBusy}
+                        placeholder={r?.last4 ? `saved ••••${r.last4} (leave blank to keep)` : 'Enter your Apify API token'}
+                        value={pendingToken} onChange={(e) => set(p.id, 'token', e.target.value)} />
+                    </label>
+                    <label className='w'>Facebook Posts Scraper Actor ID
+                      <input readOnly value={APIFY_FACEBOOK_ACTOR_ID} />
+                    </label>
+                  </div>
+                  <p style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button className='pb sm' disabled={apifyBusy || !pendingToken.trim()} onClick={() => apifyAction(() => save(p.id))}>Save</button>
+                    <button className='sm' disabled={apifyBusy || !r?.last4 || !!pendingToken.trim()} onClick={() => apifyAction(() => test(p.id))}>Test connection</button>
+                    <button className='sm' disabled={apifyBusy || !r} onClick={() => apifyAction(() => view(p.id, 'errors'))}>Error logs</button>
+                    <button className='sm' disabled={apifyBusy || !r} onClick={() => apifyAction(() => remove(p.id))}>Delete</button>
+                  </p>
+                  {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ` — ${r.last_error}` : ''}</p>}
+                  {msg[p.id] && <p role='status' className='mu'>{msg[p.id] === 'connected' ? 'Apify token verified. No Actor was started.' : msg[p.id]}</p>}
+                  {pn && <div className='mu'>Recent errors{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{new Date(x.at).toLocaleString()}: {x.message}</div>) : <div>None.</div>}</div>}
+                  <p className='mu'><b>Collection disabled.</b> Actor run access, permissions to collect Facebook data, and a provider-enforced spending cap must be established before enabling runs. No spending or scheduling controls are active.</p>
+                </details>
+              );
+            }
             return (
               <details className='card' key={p.id}>
                 <summary style={{ cursor: 'pointer' }}><b>{p.label}</b> <span className='pill' style={{ background: '#F1F5F9', color: COL[r?.status] || '#64748B' }}>{r ? r.status : rss ? 'no key needed' : 'not configured'}</span>{r && !r.enabled && <span className='mu'> · disabled</span>}{!TESTABLE.has(p.id) && !rss && <span className='mu'> · test adapter pending</span>}</summary>

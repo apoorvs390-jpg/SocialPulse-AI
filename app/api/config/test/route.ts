@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
 import { decrypt, redact } from '@/lib/crypto';
-import { buildTest } from '@/lib/tests';
+import { buildTest, testApifyIdentity } from '@/lib/tests';
+import { APIFY_FACEBOOK_PROVIDER } from '@/lib/providers';
 import { consume } from '@/lib/usage';
 import { safeFetch } from '@/lib/ssrf';
 
@@ -15,10 +16,25 @@ export async function POST(req: Request) {
   let sec: any = {};
   try { sec = row.secret_blob ? decrypt(row.secret_blob) : {}; } catch { return NextResponse.json({ error: 'Cannot decrypt stored credentials' }, { status: 500 }); }
   const fin = async (status: string, err: string | null) => {
-    await s.from('provider_configs').update({ status, last_test_at: new Date().toISOString(), last_error: err }).eq('provider', provider);
+    const patch = { status, last_test_at: new Date().toISOString(), last_error: err };
+    if (provider === APIFY_FACEBOOK_PROVIDER) {
+      // Do not mark a replacement token as verified if it changed during this request.
+      const { data: updated, error: writeError } = await s.from('provider_configs')
+        .update({ ...patch, enabled: false }).eq('provider', provider)
+        .eq('secret_blob', row.secret_blob).select('provider').maybeSingle();
+      if (writeError || !updated) {
+        return NextResponse.json({ status: 'failed', error: 'Connection test result could not be saved. Reload and test the saved token again.' }, { status: 409 });
+      }
+    } else {
+      await s.from('provider_configs').update(patch).eq('provider', provider);
+    }
     if (err && status !== 'not_implemented') await s.from('api_error_logs').insert({ provider, message: err });
     return NextResponse.json({ status, error: err });
   };
+  if (provider === APIFY_FACEBOOK_PROVIDER) {
+    const result = await testApifyIdentity(sec.token);
+    return fin(result.status, result.error);
+  }
   const t = buildTest(provider, sec, row);
   if (!t) return fin('not_implemented', 'No connection-test adapter exists for this provider yet.');
   if (provider !== 'ollama' && !(sec.key || sec.token)) return fin('failed', 'Missing credentials.');
