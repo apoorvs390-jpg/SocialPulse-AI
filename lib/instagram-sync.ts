@@ -9,7 +9,7 @@ const reasons:Record<string,string> = {
   paused:'Automatic Instagram sync is paused.', token_not_verified:'Save and test your Meta access token first.',
   reconfirm_required:'Credentials changed. Test manually and enable the schedule again.',
   rate_limit_backoff:'Meta rate-limit backoff is active.', busy:'An Instagram request is already in progress.',
-  cooldown:'Wait 15 minutes after the previous Instagram attempt.',
+  cooldown:'This Instagram account was checked recently. Wait 15 minutes after its last attempt; other authorized accounts can be checked.',
   daily_limit:'The shared limit of 24 collection attempts in 24 hours was reached.',
   not_authorized:'Authorize this active Instagram professional account first.',
   no_due_handles:'No authorized account is due for an automatic check.',
@@ -22,7 +22,9 @@ export async function syncInstagram(s:any,mode:'manual'|'auto',handleId:string|n
   if(error) return {status:'setup_error',message:'Instagram setup unavailable. Apply migration 010 and refresh.'};
   if(claim?.status!=='claimed') {
     const status=String(claim?.status||'not_claimed');
-    return {status,message:reasons[status]||'Instagram collection could not start.'};
+    return {status,message:status==='cooldown'&&mode==='auto'
+      ? 'Automatic collection waits 15 minutes after the previous Instagram attempt.'
+      : reasons[status]||'Instagram collection could not start.'};
   }
   async function fail(kind:string,message:string):Promise<Result>{
     try { await s.rpc('fail_instagram_sync_v1',{p_id:id,p_kind:kind,p_message:message}); } catch {}
