@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { HANDLE_PAGE_SIZE,pageNumber,searchText } from '@/lib/handle-pagination';
 import { randomUUID } from 'crypto';
 import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
 import { handlePage, runIdValid } from '@/lib/facebook-collection';
@@ -12,18 +13,22 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reply = (status: number, error: string) => NextResponse.json({error},{status});
 const deny = () => reply(403,'Configuration access required');
 
-export async function GET() {
+export async function GET(req:Request) {
   if (!(await requireAdmin())) return deny();
   const s=svc();
-  const [c,h,a,n,auto]=await Promise.all([
+  const params=new URL(req.url).searchParams;
+  const page=pageNumber(params.get('page')),authPage=pageNumber(params.get('authPage'));
+  const [c,h,a,n]=await Promise.all([
     facebookConfig(s),
-    s.from('social_handles').select('id,name,username,account_id,active,last_sync').ilike('platform','facebook').order('name').limit(500),
+    s.rpc('list_social_handles_v1',{p_platform:'facebook',p_active:true,p_search:searchText(params.get('q')),p_page:page,p_size:HANDLE_PAGE_SIZE}),
     s.from(TABLE).select('id,handle_name,page_url,status,started_at,finished_at,run_id,trigger_mode,examined,relevant,inserted,duplicates,message').order('started_at',{ascending:false}).limit(50),
-    s.from(TABLE).select('id',{head:true,count:'exact'}).gte('started_at',new Date(Date.now()-31*86400000).toISOString()),
-    s.rpc('get_facebook_auto_state_v1')
+    s.from(TABLE).select('id',{head:true,count:'exact'}).gte('started_at',new Date(Date.now()-31*86400000).toISOString())
   ]);
-  if(c.error||h.error||a.error||n.error||auto.error) return reply(503,'Facebook setup unavailable. Apply migration 009 and refresh.');
-  return NextResponse.json({verified:c.data?.status==='connected'&&!!c.data.secret_blob,handles:(h.data||[]).map((x:any)=>({...x,page:handlePage(x)})),attempts:a.data||[],reservedCents:(n.count||0)*10,auto:auto.data});
+  if(c.error||h.error||!h.data||a.error||n.error) return reply(503,'Facebook setup unavailable. Apply migrations 009 and 013 and refresh.');
+  const handles=(h.data.rows||[]).map((x:any)=>({...x,page:handlePage(x)}));
+  const auto=await s.rpc('get_facebook_auto_state_page_v1',{p_page:authPage,p_size:HANDLE_PAGE_SIZE,p_handle_ids:handles.map((x:any)=>x.id)});
+  if(auto.error||!auto.data)return reply(503,'Facebook setup unavailable. Apply migration 013 and refresh.');
+  return NextResponse.json({verified:c.data?.status==='connected'&&!!c.data.secret_blob,handles,handleCount:h.data.matched,attempts:a.data||[],reservedCents:(n.count||0)*10,auto:auto.data});
 }
 
 export async function POST(req:Request) {

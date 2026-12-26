@@ -10,7 +10,7 @@ const reasons:Record<string,string> = {
   reconfirm_required:'Credentials changed. Test manually and enable the schedule again.',
   rate_limit_backoff:'Meta rate-limit backoff is active.', busy:'An Instagram request is already in progress.',
   cooldown:'This Instagram account was checked recently. Wait 15 minutes after its last attempt; other authorized accounts can be checked.',
-  daily_limit:'The shared limit of 24 collection attempts in 24 hours was reached.',
+  daily_limit:'The configured shared collection limit has been reached. Check the next available time or review Collection capacity.',
   not_authorized:'Authorize this active Instagram professional account first.',
   no_due_handles:'No authorized account is due for an automatic check.',
   handle_changed:'The handle changed. Reload and authorize it again.', forbidden:'Configuration access required.'
@@ -19,7 +19,7 @@ const reasons:Record<string,string> = {
 export async function syncInstagram(s:any,mode:'manual'|'auto',handleId:string|null=null,userId:string|null=null):Promise<Result> {
   const id=randomUUID();
   const {data:claim,error}=await s.rpc('claim_instagram_sync_v1',{p_id:id,p_mode:mode,p_handle:handleId,p_user:userId});
-  if(error) return {status:'setup_error',message:'Instagram setup unavailable. Apply migration 010 and refresh.'};
+  if(error) return {status:'setup_error',message:'Instagram setup unavailable. Apply migrations 010–013 and refresh.'};
   if(claim?.status!=='claimed') {
     const status=String(claim?.status||'not_claimed');
     return {status,message:status==='cooldown'&&mode==='auto'

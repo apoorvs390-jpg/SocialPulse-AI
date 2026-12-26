@@ -1,8 +1,9 @@
 'use client';
 
 import { createBrowserClient } from '@supabase/ssr';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { HANDLE_PAGE_SIZE,lastPage } from '@/lib/handle-pagination';
 
 type Handle = {
   id: string;
@@ -28,8 +29,6 @@ type Draft = {
 };
 
 const PLATFORMS = ['YouTube', 'Facebook', 'Instagram', 'X'];
-const FIELDS = 'id,platform,name,username,account_id,category,location,active,last_sync,last_error';
-const CAP = 5000;
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const YOUTUBE_HANDLE = /^@[\p{L}\p{M}\p{N}._-]{1,100}$/u;
 const emptyDraft = (): Draft => ({
@@ -104,10 +103,14 @@ export default function HandleManagerPage() {
   const [canEdit, setCanEdit] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [truncated, setTruncated] = useState(false);
+  const [page,setPage]=useState(0);
+  const [matched,setMatched]=useState(0);
+  const [stats,setStats]=useState({total:0,active:0,youtube:0});
+  const version=useRef(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
+  const [query,setQuery]=useState('');
   const [platform, setPlatform] = useState('All');
   const [status, setStatus] = useState('All');
   const [showForm, setShowForm] = useState(false);
@@ -115,10 +118,12 @@ export default function HandleManagerPage() {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
 
   const load = useCallback(async () => {
+    const request=++version.current;
     setLoading(true);
     setError('');
     try {
       const { data: { user }, error: authError } = await db.auth.getUser();
+      if(request!==version.current)return;
       if (authError || !user) {
         setCanEdit(false);
         setRows([]);
@@ -126,45 +131,33 @@ export default function HandleManagerPage() {
       }
       const { data: profile, error: profileError } = await db.from('profiles')
         .select('role').eq('id', user.id).maybeSingle();
+      if(request!==version.current)return;
       setCanEdit(!profileError && profile?.role === 'admin');
-
-      const all: Handle[] = [];
-      for (let start = 0; start < CAP; start += 250) {
-        const { data, error: queryError } = await db.from('social_handles')
-          .select(FIELDS).order('name').order('id').range(start, start + 249);
-        if (queryError) throw new Error(queryError.message);
-        const batch = (data || []) as Handle[];
-        all.push(...batch);
-        if (batch.length < 250) break;
-      }
-      setTruncated(all.length >= CAP);
-      setRows(all);
+      const {data, error:queryError}=await db.rpc('list_social_handles_v1',{
+        p_platform:platform==='All'?null:platform,
+        p_active:status==='All'?null:status==='Active',
+        p_search:query,p_page:page,p_size:HANDLE_PAGE_SIZE
+      });
+      if(request!==version.current)return;
+      if(queryError||!data)throw new Error(queryError?.message||'Apply migration 013 to load the handle directory.');
+      const total=Number(data.matched)||0;
+      setStats({total:Number(data.total)||0,active:Number(data.active)||0,youtube:Number(data.youtube)||0});
+      setMatched(total);
+      if(page>lastPage(total)){setPage(lastPage(total));return;}
+      setRows(data.rows||[]);
       if (profileError) setError('Could not verify editing access. Handles are available in read-only mode.');
     } catch (e) {
+      if(request!==version.current)return;
       setRows([]);
       setError(e instanceof Error ? e.message : 'Unable to load handles.');
     } finally {
-      setLoading(false);
+      if(request===version.current)setLoading(false);
     }
-  }, [db]);
+  }, [db,platform,status,query,page]);
 
   useEffect(() => { void load(); }, [load]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rows.filter(h => (
-      (platform === 'All' || platformName(h.platform) === platform) &&
-      (status === 'All' || (status === 'Active' ? h.active : !h.active)) &&
-      (!q || [h.name, h.username, h.account_id, h.category, h.location, h.platform]
-        .some(v => (v || '').toLowerCase().includes(q)))
-    ));
-  }, [rows, search, platform, status]);
-
-  const stats = {
-    total: rows.length,
-    active: rows.filter(h => h.active).length,
-    youtube: rows.filter(h => h.active && platformName(h.platform) === 'YouTube').length,
-  };
+  useEffect(()=>{const timer=window.setTimeout(()=>{setQuery(search.trim());setPage(0);},250);return ()=>window.clearTimeout(timer);},[search]);
   const disabled = busy || loading;
 
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -268,7 +261,7 @@ export default function HandleManagerPage() {
         <div className="top">
           <div>
             <h1>Handle Manager</h1>
-            <p>Manage the public channels and accounts you want SocialPulse AI to monitor.</p>
+            <p>Save as many public accounts as your database storage allows. API collection is separately rate-limited.</p>
           </div>
           <div className="actions">
             <button type="button" disabled={disabled} onClick={() => { void load(); }}>Refresh</button>
@@ -334,19 +327,18 @@ export default function HandleManagerPage() {
             <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, username, category or location" />
           </label>
           <label>Platform
-            <select value={platform} onChange={e => setPlatform(e.target.value)}>
+            <select value={platform} onChange={e => {setPlatform(e.target.value);setPage(0);}}>
               <option>All</option>{PLATFORMS.map(p => <option key={p}>{p}</option>)}
             </select>
           </label>
           <label>Status
-            <select value={status} onChange={e => setStatus(e.target.value)}>
+            <select value={status} onChange={e => {setStatus(e.target.value);setPage(0);}}>
               <option>All</option><option>Active</option><option>Inactive</option>
             </select>
           </label>
         </div>
-        <h2>Handles ({filtered.length})</h2>
-        {truncated && <p className="muted">Showing up to the first {CAP} handles.</p>}
-        {loading ? <p>Loading handles…</p> : !filtered.length ? <p>No matching handles found.</p> : (
+        <h2>Handles ({matched.toLocaleString()})</h2>
+        {loading ? <p>Loading handles…</p> : !rows.length ? <p>No matching handles found.</p> : (
           <div className="table-wrap">
             <table>
               <thead><tr>
@@ -354,12 +346,12 @@ export default function HandleManagerPage() {
                 <th>Status</th><th>Last sync</th>{canEdit && <th>Actions</th>}
               </tr></thead>
               <tbody>
-                {filtered.map(h => (
+                {rows.map(h => (
                   <tr key={h.id}>
                     <td><strong>{h.name}</strong>{h.username && <div className="detail">{h.username}</div>}
                       {h.account_id && <div className="detail">{h.account_id}</div>}</td>
                     <td>{platformName(h.platform)}<div className="detail">
-                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : platformName(h.platform) === 'Facebook' ? 'Opt-in sync available' : 'Adapter pending'}
+                      {platformName(h.platform) === 'YouTube' ? 'API collection available' : ['Facebook','Instagram'].includes(platformName(h.platform)) ? 'Opt-in sync available' : 'Adapter pending'}
                     </div></td>
                     <td>{h.category || '—'}<div className="detail">{h.location || '—'}</div></td>
                     <td><span className={h.active ? 'pill active' : 'pill inactive'}>{h.active ? 'Active' : 'Inactive'}</span></td>
@@ -377,6 +369,14 @@ export default function HandleManagerPage() {
             </table>
           </div>
         )}
+        <div className="actions" style={{justifyContent:'space-between',marginTop:12}}>
+          <span className="muted">{matched?'Showing '+(page*HANDLE_PAGE_SIZE+1)+'–'+Math.min(matched,(page+1)*HANDLE_PAGE_SIZE)+' of '+matched.toLocaleString():'No matching handles'}</span>
+          <div className="actions">
+            <button disabled={disabled||page===0} onClick={()=>setPage(p=>p-1)}>Previous</button>
+            <span>Page {page+1} of {lastPage(matched)+1}</span>
+            <button disabled={disabled||page>=lastPage(matched)} onClick={()=>setPage(p=>p+1)}>Next</button>
+          </div>
+        </div>
       </section>
 
       <style jsx>{`

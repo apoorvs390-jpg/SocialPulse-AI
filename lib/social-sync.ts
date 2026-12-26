@@ -490,30 +490,20 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
     }
 
     checkTime(c, 5500);
-    const { data: handleRows, error: handleError } = await s
-      .from('social_handles')
-      .select('id,name,username,account_id,last_sync')
-      .eq('active', true)
-      .ilike('platform', 'youtube')
-      .order('id').limit(1000);
-    if (handleError) {
-      throw new Error('Cannot load YouTube handles: ' + handleError.message);
-    }
-    const handles = (handleRows || []) as Handle[];
     const interval = Math.max(10, Number(config.sync_minutes) || 60) * 60000;
-
-    for (let i = 0; i < handles.length; i++) {
-      const ix = (handleCursor + i) % handles.length;
-      const h = handles[ix];
-      const last = Date.parse(h.last_sync || '');
-      if (!opts.force && Number.isFinite(last) && started - last < interval) {
-        continue;
-      }
-
+    const {data:due,error:handleError}=await s.rpc('pick_youtube_handle_v1',{
+      p_force:!!opts.force,p_interval_ms:Math.floor(interval)
+    });
+    if(handleError)throw new Error('Cannot load YouTube handles: '+handleError.message);
+    const h=due as Handle|null;
+    if(h){
       result.handle = h.name || h.username || h.account_id || 'YouTube';
-      handleCursor = (ix + 1) % handles.length;
       try {
         checkTime(c, 5500);
+        // Record the attempt before any provider call so failed accounts rotate too.
+        const {error:attemptError}=await s.from('socialpulse_youtube_handle_attempt_v1')
+          .upsert({handle_id:h.id,attempted_at:new Date().toISOString()},{onConflict:'handle_id'});
+        if(attemptError)throw new Error('Cannot record handle attempt: '+attemptError.message);
         const channels = await youtubeGet(c, 'channels', {
           part: 'snippet,contentDetails',
           ...channelParams(h),
@@ -539,7 +529,6 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
         if (error) throw new Error('Handle status update failed: ' + error.message);
       } catch (e) {
         if (e instanceof QuotaStop || e instanceof BudgetStop) {
-          handleCursor = ix;
           throw e;
         }
         const message = safeMessage(e);
@@ -548,7 +537,7 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
           .update({ last_error: message }).eq('id', h.id);
         await logError(s, message);
       }
-      break; // One due handle per invocation to keep the worker bounded.
+      // One due handle per invocation to keep the worker bounded.
     }
 
     result.status = result.errors.length ? 'partial' : 'complete';
