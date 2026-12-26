@@ -42,7 +42,7 @@ type Result = {
   topic?: string;
   handle?: string;
 };
-type Options = { force?: boolean; budgetMs?: number };
+type Options = { force?: boolean; budgetMs?: number; handleId?: string };
 type Context = {
   s: any;
   lease: string;
@@ -432,6 +432,24 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
     }
     if (!key) throw new Error('YouTube API key is missing');
 
+    // Manual channel selection is restricted to an existing active YouTube
+    // handle. Validate before any provider request, including maintenance.
+    let selected: Handle | null = null;
+    if (opts.handleId !== undefined) {
+      const { data, error } = await s.from('social_handles')
+        .select('id,name,username,account_id,last_sync')
+        .eq('id', opts.handleId).eq('active', true)
+        .ilike('platform', 'youtube').maybeSingle();
+      if (error) throw new Error('Cannot find selected YouTube handle: ' + error.message);
+      if (!data) {
+        result.ok = false;
+        result.status = 'handle_unavailable';
+        result.errors.push('Select an active YouTube handle in Handle Manager.');
+        return result;
+      }
+      selected = data as Handle;
+      result.handle = selected.name || selected.username || selected.account_id || 'YouTube';
+    }
     const c: Context = { s, lease, key, deadline, result };
     const cutoff = started - DAY;
     const { data: rows, error: topicsError } = await s.from('topics')
@@ -457,7 +475,7 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
       return result;
     }
 
-    if (claim.search_due && compiled.length) {
+    if (!selected && claim.search_due && compiled.length) {
       const ix = topicCursor % compiled.length;
       const topic = compiled[ix];
       const query = topicQuery(topic);
@@ -491,11 +509,14 @@ export async function syncYoutube(s: any, opts: Options = {}): Promise<Result> {
 
     checkTime(c, 5500);
     const interval = Math.max(10, Number(config.sync_minutes) || 60) * 60000;
-    const {data:due,error:handleError}=await s.rpc('pick_youtube_handle_v1',{
-      p_force:!!opts.force,p_interval_ms:Math.floor(interval)
-    });
-    if(handleError)throw new Error('Cannot load YouTube handles: '+handleError.message);
-    const h=due as Handle|null;
+    let h = selected;
+    if (!h) {
+      const {data:due,error:handleError}=await s.rpc('pick_youtube_handle_v1',{
+        p_force:!!opts.force,p_interval_ms:Math.floor(interval)
+      });
+      if(handleError)throw new Error('Cannot load YouTube handles: '+handleError.message);
+      h=due as Handle|null;
+    }
     if(h){
       result.handle = h.name || h.username || h.account_id || 'YouTube';
       try {
