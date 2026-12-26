@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireAdmin, sameOrigin, svc } from '@/lib/admin';
 import { handleInstagram } from '@/lib/instagram-collection';
 import { syncInstagram } from '@/lib/instagram-sync';
+import { HANDLE_PAGE_SIZE,pageNumber,searchText } from '@/lib/handle-pagination';
+import { isInstagramCapacity } from '@/lib/instagram-capacity';
 
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -9,32 +11,30 @@ export const maxDuration=60;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reply=(status:number,error:string)=>NextResponse.json({error},{status});
 const deny=()=>reply(403,'Configuration access required.');
-const setup=()=>reply(503,'Instagram setup unavailable. Apply migration 010 and refresh.');
+const setup=()=>reply(503,'Instagram setup unavailable. Apply migrations 010–013 and refresh.');
 
-export async function GET(){
+export async function GET(req:Request){
   const user=await requireAdmin();if(!user)return deny();
   const s=svc();
-  const [cfg,handles,consent,state,attempts,count]=await Promise.all([
+  const params=new URL(req.url).searchParams;
+  const page=pageNumber(params.get('page')),authPage=pageNumber(params.get('authPage'));
+  const [cfg,handles,state,attempts,quota]=await Promise.all([
     s.from('provider_configs').select('status,model,updated_at,last_test_at').eq('provider','instagram_discovery').maybeSingle(),
-    s.from('social_handles').select('id,platform,name,username,account_id,active,last_sync').ilike('platform','instagram').order('name').limit(500),
-    s.from('socialpulse_instagram_consent_v1').select('handle_id,username,handle_username,handle_account_id,authorized_at,authorized_by'),
+    s.rpc('list_social_handles_v1',{p_platform:'instagram',p_active:true,p_search:searchText(params.get('q')),p_page:page,p_size:HANDLE_PAGE_SIZE}),
     s.from('socialpulse_instagram_schedule_v1').select('enabled,config_updated_at,last_check_at,blocked_until').eq('id',1).single(),
-    s.from('socialpulse_instagram_attempts_v1').select('id,handle_id,handle_name,username,mode,status,started_at,finished_at,examined,relevant,inserted,duplicates,message').order('started_at',{ascending:false}).limit(50),
-    s.from('socialpulse_instagram_attempts_v1').select('id',{head:true,count:'exact'}).gte('started_at',new Date(Date.now()-86400000).toISOString())
+    s.from('socialpulse_instagram_attempts_v1').select('id,handle_id,handle_name,username,mode,status,started_at,finished_at,examined,relevant,inserted,duplicates,message').order('started_at',{ascending:false}).limit(120),
+    s.rpc('get_instagram_quota_v1')
   ]);
-  if(cfg.error||handles.error||consent.error||state.error||attempts.error||count.error)return setup();
+  if(cfg.error||handles.error||!handles.data||state.error||attempts.error||quota.error||!quota.data||!isInstagramCapacity(quota.data.limit)||typeof quota.data.used!=='number')return setup();
   const verified=cfg.data?.status==='connected'&&!!cfg.data.model;
-  const mapped=(handles.data||[]).map((h:any)=>({...h,target:handleInstagram(h)}));
-  const ids=[...new Set((consent.data||[]).map((c:any)=>c.authorized_by))];
-  const admins = ids.length ? await s.from('profiles').select('id,role').in('id',ids).eq('role','admin') : {data:[],error:null};
-  if(admins.error)return setup();
-  const adminIds=new Set((admins.data||[]).map((u:any)=>u.id));
-  const authorized=(consent.data||[]).map((c:any)=>{
-    const h=mapped.find((x:any)=>x.id===c.handle_id);
-    return {handle_id:c.handle_id,username:c.username,authorized_at:c.authorized_at,
-      valid:c.authorized_by===user.id&&adminIds.has(c.authorized_by)&&!!h?.active&&h.target===c.username&&h.username===c.handle_username&&h.account_id===c.handle_account_id};
+  const mapped=(handles.data.rows||[]).map((h:any)=>({...h,target:handleInstagram(h)}));
+  const {data:consent,error:consentError}=await s.rpc('get_instagram_authorizations_page_v1',{
+    p_user:user.id,p_page:authPage,p_size:HANDLE_PAGE_SIZE,p_handle_ids:mapped.map((h:any)=>h.id)
   });
-  return NextResponse.json({verified,handles:mapped,authorized,attempts:attempts.data||[],requests:count.count||0,
+  if(consentError||!consent)return setup();
+  return NextResponse.json({verified,handles:mapped,handleCount:handles.data.matched,authorized:consent.rows,
+    selectedAuthorizations:consent.selected,authorizedCount:consent.total,validAuthorizedCount:consent.validCount,
+    attempts:attempts.data||[],requests:quota.data.used,dailyLimit:quota.data.limit,nextAvailable:quota.data.nextAvailable,
     schedule:{enabled:!!(verified&&state.data.enabled&&state.data.config_updated_at===cfg.data?.updated_at),
       lastCheck:state.data.last_check_at,blockedUntil:state.data.blocked_until}});
 }
@@ -43,8 +43,16 @@ export async function POST(req:Request){
   if(!req.headers.get('origin')||!sameOrigin(req)||!req.headers.get('content-type')?.startsWith('application/json'))return deny();
   const user=await requireAdmin();if(!user)return deny();
   const b=await req.json().catch(()=>null);
-  if(!b||!['authorize','revoke','schedule','run'].includes(b.action))return reply(400,'Invalid action.');
+  if(!b||!['authorize','revoke','schedule','run','capacity'].includes(b.action))return reply(400,'Invalid action.');
   const s=svc();
+  if(b.action==='capacity'){
+    if(b.confirmed!==true||!isInstagramCapacity(b.limit))return reply(400,'Select a supported capacity and confirm the change.');
+    const {data,error}=await s.rpc('set_instagram_capacity_v1',{p_user:user.id,p_limit:b.limit});
+    if(error||data==='setup_error')return setup();
+    if(data==='forbidden')return deny();
+    if(data!=='updated')return reply(409,'Collection capacity was not changed.');
+    return NextResponse.json({status:data,message:'Daily collection limit updated to '+b.limit+'. Meta rate limits still apply.'});
+  }
   if(b.action==='schedule'){
     if(typeof b.enabled!=='boolean'||(b.enabled&&b.confirmed!==true))return reply(400,'Confirm scheduled collection first.');
     const {data,error}=await s.rpc('set_instagram_schedule_v1',{p_user:user.id,p_enabled:b.enabled});

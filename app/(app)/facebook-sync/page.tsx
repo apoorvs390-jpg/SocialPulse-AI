@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {lastPage} from '@/lib/handle-pagination';
 
 type Handle = { id: string; name: string; page: string | null; active: boolean };
 type Attempt = { id: string; handle_name: string; page_url: string; status: string; trigger_mode: 'manual'|'auto'; started_at: string; finished_at: string | null; examined: number; relevant: number; inserted: number; duplicates: number; message: string | null };
 type Consent = {handleId:string;page:string;authorizedAt:string;valid:boolean};
-type Auto = {enabled:boolean;reason:string;confirmedUntil:string|null;lastCheckedAt:string|null;lastStatus:string|null;consents:Consent[]};
-type Status = { verified: boolean; handles: Handle[]; attempts: Attempt[]; reservedCents: number; auto:Auto };
+type Auto = {enabled:boolean;reason:string;confirmedUntil:string|null;lastCheckedAt:string|null;lastStatus:string|null;consents:Consent[];selectedConsents:Consent[];consentCount:number;validCount:number};
+type Status = { verified: boolean; handles: Handle[];handleCount:number; attempts: Attempt[]; reservedCents: number; auto:Auto };
 const endpoint = '/api/facebook-sync';
 const pending = (a: Attempt) => ['reserved','started','unknown'].includes(a.status);
 const autoLabels:Record<string,string>={paused:'Paused',ready:'Ready',confirmation_expired:'Free-plan confirmation expired',credential_changed:'Token changed or unverified',awaiting_cron:'Awaiting scheduled sync',daily_wait:'Waiting for the next daily slot',budget_reached:'Reservation limit reached',check_previous_run:'Resolve previous run',no_authorized_pages:'No authorized active Pages',started:'Actor started',complete:'Import completed',cancelled:'Import cancelled',failed:'Actor failed',poll_error:'Could not check run',reservation_error:'Reservation failed',database_error:'Database unavailable',error:'Sync error'};
@@ -26,18 +27,31 @@ export default function FacebookSync() {
   const [autoFreePlan,setAutoFreePlan]=useState(false);
   const [closeConfirmed, setCloseConfirmed] = useState(false);
   const lock = useRef(false);
+  const version=useRef(0);
+  const [loading,setLoading]=useState(true);
+  const [page,setPage]=useState(0),[authPage,setAuthPage]=useState(0);
+  const [search,setSearch]=useState(''),[query,setQuery]=useState('');
+  function clearSelections(){setSelected('');setAutoSelected('');setAuthorized(false);setFreePlan(false);setAutoAuthorized(false);}
+
   const load = useCallback(async () => {
+    const request=++version.current;
+    setLoading(true);
     try {
-      const r = await fetch(endpoint,{cache:'no-store'});
+      const params=new URLSearchParams({q:query,page:String(page),authPage:String(authPage)});
+      const r = await fetch(endpoint+'?'+params,{cache:'no-store'});
       const j = await r.json();
+      if(request!==version.current)return;
       if (!r.ok) throw new Error(j.error || 'Could not load status');
       setData(j);
+      if(page>lastPage(j.handleCount))setPage(lastPage(j.handleCount));
+      if(authPage>lastPage(j.auto.consentCount))setAuthPage(lastPage(j.auto.consentCount));
       setError('');
     } catch(e) {
+      if(request!==version.current)return;
       setData(null);
       setError(e instanceof Error ? e.message : 'Could not load status');
-    }
-  },[]);
+    } finally {if(request===version.current)setLoading(false);}
+  },[query,page,authPage]);
   useEffect(() => { void load(); },[load]);
   const handles = (data?.handles || []).filter(h => h.active && h.page);
   const h = handles.find(h => h.id === selected);
@@ -50,7 +64,7 @@ export default function FacebookSync() {
   const ready = !!data?.verified && !!h && authorized && freePlan && !unresolved && !cooling && (data?.reservedCents ?? 450) < 450;
 
   async function request(body: object) {
-    if (lock.current) return;
+    if (lock.current||loading) return;
     lock.current = true;
     setBusy(true); setMessage(''); setError('');
     try {
@@ -94,25 +108,36 @@ export default function FacebookSync() {
           </div>
           <p className="mu">The reservation is a conservative maximum for runs initiated by SocialPulse, not your actual Apify balance. Failed attempts still count. Keep your Apify account on its free plan with the $5 monthly platform limit. Other Apify usage is not included here. <a href="https://console.apify.com/billing/limits" target="_blank" rel="noreferrer">Check Apify limits</a>.</p>
           <div style={{height:8,background:'#e2e8f0',borderRadius:8,overflow:'hidden',margin:'12px 0 20px'}}><div style={{height:'100%',width:Math.min(100,100*data.reservedCents/450)+'%',background:'#5545df'}} /></div>
+          <h3>Find any saved Facebook Page</h3>
+          <form style={{display:'flex',gap:8,alignItems:'end',flexWrap:'wrap'}} onSubmit={e=>{e.preventDefault();clearSelections();setPage(0);setQuery(search.trim());}}>
+            <label>Search active Pages<input value={search} disabled={busy||loading} maxLength={200} onChange={e=>setSearch(e.target.value)} placeholder='Name or username'/></label>
+            <button type='submit' disabled={busy||loading}>Search</button>
+            <button type='button' disabled={busy||loading} onClick={()=>{clearSelections();setSearch('');setQuery('');setPage(0);}}>Clear</button>
+          </form>
+          <p className='mu'>{data.handleCount.toLocaleString()} matching active Pages · Page {page+1} of {lastPage(data.handleCount)+1}. The same page and search apply to both selectors below.</p>
+          <div style={{display:'flex',gap:8}}>
+            <button disabled={busy||loading||page===0} onClick={()=>{clearSelections();setPage(p=>p-1);}}>Previous Pages</button>
+            <button disabled={busy||loading||page>=lastPage(data.handleCount)} onClick={()=>{clearSelections();setPage(p=>p+1);}}>Next Pages</button>
+          </div>
           <h3>Start a manual test</h3>
           <div className="f">
             <label className="w">Facebook Page
-              <select value={selected} disabled={busy} onChange={e=>{setSelected(e.target.value);setAuthorized(false);setFreePlan(false);}}>
+              <select value={selected} disabled={busy||loading} onChange={e=>{setSelected(e.target.value);setAuthorized(false);setFreePlan(false);}}>
                 <option value="">Select an active Facebook Page</option>
                 {handles.map(h=><option key={h.id} value={h.id}>{h.name} — {h.page}</option>)}
               </select>
             </label>
           </div>
-          {!handles.length&&<p className="mu">Add an active Facebook Page with its official Page URL in Handle Manager first.</p>}
+          {!handles.length&&<p className="mu">No eligible Facebook Pages on this page. Try another search or add an official Page URL in Handle Manager.</p>}
           {h&&<p className="mu">Source: {h.page}</p>}
-          <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}><input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={authorized} disabled={busy||!h} onChange={e=>setAuthorized(e.target.checked)} />I have permission to collect posts automatically from this public Facebook Page, including any permission required by Meta, and will use the data in accordance with applicable terms. This is not a personal profile or group.</label>
-          <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}><input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={freePlan} disabled={busy||!h} onChange={e=>setFreePlan(e.target.checked)} />I checked that this Apify account is on the free plan with its $5 usage limit and no paid billing.</label>
+          <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}><input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={authorized} disabled={busy||loading||!h} onChange={e=>setAuthorized(e.target.checked)} />I have permission to collect posts automatically from this public Facebook Page, including any permission required by Meta, and will use the data in accordance with applicable terms. This is not a personal profile or group.</label>
+          <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}><input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={freePlan} disabled={busy||loading||!h} onChange={e=>setFreePlan(e.target.checked)} />I checked that this Apify account is on the free plan with its $5 usage limit and no paid billing.</label>
           <p className="mu">Only text posts from the last 24 hours matching active news topics are saved. No comments, private data or media downloads. Reading a completed run does not start a new Actor.</p>
           {unresolved&&<p>Resolve the pending attempt below before starting another.</p>}
           {!unresolved&&cooling&&<p>Wait 15 minutes after the last attempt, then refresh status.</p>}
           {data.reservedCents>=450&&<p>Reservation limit reached. No new attempts until older reservations expire.</p>}
-          <button className="pb" disabled={busy||!ready} onClick={start}>{busy?'Working…':'Start one test run'}</button>{' '}
-          <button disabled={busy} onClick={()=>void load()}>Refresh status</button>
+          <button className="pb" disabled={busy||loading||!ready} onClick={start}>{busy?'Working…':'Start one test run'}</button>{' '}
+          <button disabled={busy||loading} onClick={()=>void load()}>Refresh status</button>
         </>}
       </div>
       {data&&auto&&<div className="card">
@@ -126,41 +151,46 @@ export default function FacebookSync() {
         <p className="mu">At most one automatic run every 24 hours across all authorized Pages, using the existing scheduled sync. Pages rotate by least recent attempt. Manual attempts delay the next automatic run. Up to 5 text posts from the previous 24 hours are examined per run, so some posts may be missed, especially with multiple Pages.</p>
         <h4>Authorize a Page</h4>
         <label className="w">Facebook Page
-          <select value={autoSelected} disabled={busy} onChange={e=>{setAutoSelected(e.target.value);setAutoAuthorized(false);}}>
+          <select value={autoSelected} disabled={busy||loading} onChange={e=>{setAutoSelected(e.target.value);setAutoAuthorized(false);}}>
             <option value="">Select an active Facebook Page</option>
             {handles.map(x=><option key={x.id} value={x.id}>{x.name} — {x.page}</option>)}
           </select>
         </label>
         <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}>
-          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoAuthorized} disabled={busy||!autoHandle} onChange={e=>setAutoAuthorized(e.target.checked)} />
+          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoAuthorized} disabled={busy||loading||!autoHandle} onChange={e=>setAutoAuthorized(e.target.checked)} />
           I have permission for automated collection from this public Facebook Page, including any permission required by Meta. This is not a personal profile or group.
         </label>
-        <button disabled={busy||!autoHandle||!autoAuthorized||!!auto.consents.find(c=>c.handleId===autoHandle?.id&&c.valid)} onClick={()=>{if(autoHandle&&autoAuthorized){setAutoAuthorized(false);void request({action:'auto_consent',handleId:autoHandle.id,page:autoHandle.page,allowed:true,authorized:true});}}}>Authorize for automatic sync</button>
-        <h4>Authorized Pages</h4>
-        {!auto.consents.length?<p className="mu">No Pages authorized for automatic sync.</p>:auto.consents.map(c=><div key={c.handleId} style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',padding:'8px 0',borderBottom:'1px solid #e2e8f0'}}>
+        <button disabled={busy||loading||!autoHandle||!autoAuthorized||!!auto.selectedConsents.find(c=>c.handleId===autoHandle?.id&&c.valid)} onClick={()=>{if(autoHandle&&autoAuthorized){setAutoAuthorized(false);void request({action:'auto_consent',handleId:autoHandle.id,page:autoHandle.page,allowed:true,authorized:true});}}}>Authorize for automatic sync</button>
+        <h4>Authorized Pages ({auto.consentCount.toLocaleString()})</h4>
+        {!auto.consents.length?<p className="mu">No authorized Pages on this page.</p>:auto.consents.map(c=><div key={c.handleId} style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center',padding:'8px 0',borderBottom:'1px solid #e2e8f0'}}>
           <div style={{flex:1}}>{data.handles.find(x=>x.id===c.handleId)?.name||c.page} — {c.valid?'Authorized':'Inactive or changed; authorize again'}<p className="mu">{c.page}</p></div>
-          <button disabled={busy} onClick={()=>void request({action:'auto_consent',handleId:c.handleId,allowed:false})}>Revoke</button>
+          <button disabled={busy||loading} onClick={()=>void request({action:'auto_consent',handleId:c.handleId,allowed:false})}>Revoke</button>
         </div>)}
+        <div style={{display:'flex',gap:8,alignItems:'center',marginTop:12}}>
+          <button disabled={busy||loading||authPage===0} onClick={()=>setAuthPage(p=>p-1)}>Previous</button>
+          <span>Page {authPage+1} of {lastPage(auto.consentCount)+1}</span>
+          <button disabled={busy||loading||authPage>=lastPage(auto.consentCount)} onClick={()=>setAuthPage(p=>p+1)}>Next</button>
+        </div>
         <h4>Enable or pause</h4>
         <label style={{display:'flex',alignItems:'flex-start',gap:9,margin:'12px 0'}}>
-          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoFreePlan} disabled={busy} onChange={e=>setAutoFreePlan(e.target.checked)} />
+          <input type="checkbox" style={{width:16,height:16,flexShrink:0}} checked={autoFreePlan} disabled={busy||loading} onChange={e=>setAutoFreePlan(e.target.checked)} />
           I checked my Apify account is on the Free plan with its $5 limit and no paid billing. I will not upgrade or enable paid billing while automatic collection is active.
         </label>
         <p className="mu"><a href="https://console.apify.com/billing/limits" target="_blank" rel="noreferrer">Check Apify limits</a>. Confirm again every 30 days or after replacing the token. The shared $4.50 reservation cap is not a live Apify balance; other account usage is not included.</p>
-        <button className="pb" disabled={busy||!data.verified||!autoFreePlan||!auto.consents.some(c=>c.valid)} onClick={()=>{setAutoFreePlan(false);void request({action:'auto_schedule',enabled:true,freePlan:true});}}>{auto.enabled?'Renew free-plan confirmation':'Enable automatic sync'}</button>{' '}
-        <button disabled={busy||!auto.enabled} onClick={()=>void request({action:'auto_schedule',enabled:false})}>Pause automatic sync</button>{' '}
-        <button disabled={busy} onClick={()=>void load()}>Refresh status</button>
+        <button className="pb" disabled={busy||loading||!data.verified||!autoFreePlan||auto.validCount===0} onClick={()=>{setAutoFreePlan(false);void request({action:'auto_schedule',enabled:true,freePlan:true});}}>{auto.enabled?'Renew free-plan confirmation':'Enable automatic sync'}</button>{' '}
+        <button disabled={busy||loading||!auto.enabled} onClick={()=>void request({action:'auto_schedule',enabled:false})}>Pause automatic sync</button>{' '}
+        <button disabled={busy||loading} onClick={()=>void load()}>Refresh status</button>
         <p className="mu">Pausing prevents future automatic reservations. A run already reserved or started may finish. Check pending attempts below.</p>
       </div>}
       {unresolved&&<div className="card">
         <h3>Pending attempt — {unresolved.handle_name}</h3>
         <p>Status: {unresolved.status} ({unresolved.trigger_mode==='auto'?'Automatic':'Manual'}). {unresolved.message}</p>
-        {unresolved.status==='started'&&<button className="pb" disabled={busy} onClick={()=>void request({action:'poll',attemptId:unresolved.id})}>Check result / import</button>}
+        {unresolved.status==='started'&&<button className="pb" disabled={busy||loading} onClick={()=>void request({action:'poll',attemptId:unresolved.id})}>Check result / import</button>}
         <p><a href="https://console.apify.com/actors/runs" target="_blank" rel="noreferrer">Check Apify Runs</a></p>
         {closeReady&&<>
           <p className="mu">If the result cannot be retrieved, you may close this attempt manually after checking that it is not running in Apify. The reserved amount will not be refunded in SocialPulse.</p>
-          <label style={{display:'flex',gap:8,alignItems:'center',marginBottom:10}}><input type="checkbox" style={{width:16,height:16}} checked={closeConfirmed} disabled={busy} onChange={e=>setCloseConfirmed(e.target.checked)} />I checked Apify and this attempt is no longer running.</label>
-          <button disabled={busy||!closeConfirmed} onClick={()=>void request({action:'close',attemptId:unresolved.id,confirmed:true})}>Close unresolved attempt</button>
+          <label style={{display:'flex',gap:8,alignItems:'center',marginBottom:10}}><input type="checkbox" style={{width:16,height:16}} checked={closeConfirmed} disabled={busy||loading} onChange={e=>setCloseConfirmed(e.target.checked)} />I checked Apify and this attempt is no longer running.</label>
+          <button disabled={busy||loading||!closeConfirmed} onClick={()=>void request({action:'close',attemptId:unresolved.id,confirmed:true})}>Close unresolved attempt</button>
         </>}
       </div>}
       {data&&<div className="card" style={{overflowX:'auto'}}>
