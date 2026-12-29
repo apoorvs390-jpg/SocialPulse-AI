@@ -12,7 +12,7 @@ export const PROVIDERS: Provider[] = [
   P('instagram_discovery', 'Instagram', 'Instagram Business Discovery', ['token'], 'Official Meta API for eligible professional accounts. Read-only verification and opt-in monitoring via Instagram Sync.'),
   P('x_official', 'Twitter/X', 'Official X API', ['key', 'secret', 'token'], 'Bearer token goes in Access token. Free tier may not allow reads; the test shows the real response.'),
   P('twitterapi_io', 'Twitter/X', 'TwitterAPI.io', ['key']),
-  P('weir', 'Twitter/X', 'Weir', ['key', 'base']),
+  P('weir', 'Twitter/X', 'Weir', ['key'], 'Free-only public organizational news pilot. Test your credit balance, then use X Sync.'),
   P('sorsa', 'Twitter/X', 'Sorsa API', ['key']),
   P('rapidapi', 'Twitter/X', 'RapidAPI', ['key', 'header']),
   P('brightdata', 'Twitter/X', 'Bright Data', ['key']),
@@ -36,5 +36,5 @@ export const PROVIDERS: Provider[] = [
 ];
 
 // Providers with a connection-test adapter (Apify uses the authenticated identity endpoint).
-export const TESTABLE = new Set(['meta_graph', APIFY_FACEBOOK_PROVIDER, 'instagram_discovery', 'x_official', 'youtube_api', 'gemini', 'groq', 'openrouter', 'cerebras', 'mistral', 'huggingface', 'ollama', 'newsapi', 'newsdata', 'gnews', 'thenewsapi']);
+export const TESTABLE = new Set(['meta_graph', APIFY_FACEBOOK_PROVIDER, 'instagram_discovery', 'x_official', 'weir', 'youtube_api', 'gemini', 'groq', 'openrouter', 'cerebras', 'mistral', 'huggingface', 'ollama', 'newsapi', 'newsdata', 'gnews', 'thenewsapi']);
 export const RSS_PROVIDERS = new Set(['youtube_rss', 'google_news_rss', 'website_rss']);

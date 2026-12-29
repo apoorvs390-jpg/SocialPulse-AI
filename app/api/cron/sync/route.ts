@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { svc } from '@/lib/admin';
 import { syncRss } from '@/lib/sync';
 import { syncYoutube } from '@/lib/social-sync';
+import { syncWeir } from '@/lib/weir-sync';
 import { syncInstagram } from '@/lib/instagram-sync';
 import { syncFacebookAuto } from '@/lib/facebook-auto';
 
@@ -105,6 +106,7 @@ export async function POST(req: Request) {
     }
 
     const facebookWork = syncFacebookAuto(s).catch(() => ({status:'error'}));
+    const weirWork = syncWeir(s, 'auto').then(r => ({status:r.status})).catch(() => ({status:'error'}));
     const instagramWork = syncInstagram(s, 'auto').catch(() => ({status:'error'}));
     try {
     const youtube = await syncYoutube(s, {
@@ -140,6 +142,7 @@ export async function POST(req: Request) {
         youtube,
         facebook: await facebookWork,
         instagram: await instagramWork,
+        x: await weirWork,
         durationMs: Date.now() - started
       });
     }
@@ -168,10 +171,11 @@ export async function POST(req: Request) {
       youtube,
       facebook: await facebookWork,
       instagram: await instagramWork,
+        x: await weirWork,
 
       durationMs: Date.now() - started
     });
-    } finally { await Promise.all([facebookWork, instagramWork]); }
+    } finally { await Promise.all([facebookWork, instagramWork, weirWork]); }
 
   } catch {
     console.error('[cron] Synchronization failed');
