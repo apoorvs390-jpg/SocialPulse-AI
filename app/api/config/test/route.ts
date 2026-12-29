@@ -4,6 +4,7 @@ import { decrypt, redact } from '@/lib/crypto';
 import { buildTest, testApifyIdentity } from '@/lib/tests';
 import { INSTAGRAM_PROVIDER, testInstagramDiscovery } from '@/lib/instagram-discovery';
 import { APIFY_FACEBOOK_PROVIDER } from '@/lib/providers';
+import { readWeirBalance } from '@/lib/weir';
 import { consume } from '@/lib/usage';
 import { safeFetch } from '@/lib/ssrf';
 
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   try { sec = row.secret_blob ? decrypt(row.secret_blob) : {}; } catch { return NextResponse.json({ error: 'Cannot decrypt stored credentials' }, { status: 500 }); }
   const fin = async (status: string, err: string | null) => {
     const patch = { status, last_test_at: new Date().toISOString(), last_error: err };
-    if (provider === APIFY_FACEBOOK_PROVIDER || provider === INSTAGRAM_PROVIDER) {
+    if (provider === APIFY_FACEBOOK_PROVIDER || provider === INSTAGRAM_PROVIDER || provider === 'weir') {
       // Do not mark a replacement token as verified if it changed during this request.
       const { data: updated, error: writeError } = await s.from('provider_configs')
         .update({ ...patch, enabled: false }).eq('provider', provider)
@@ -39,6 +40,12 @@ export async function POST(req: Request) {
   if (provider === INSTAGRAM_PROVIDER) {
     const result = await testInstagramDiscovery(row.model, sec.token);
     return fin(result.status, result.error);
+  }
+  if (provider === 'weir') {
+    try { const b = await readWeirBalance(sec.key);
+      if (!b.freeOnly || b.paused) return fin('failed', 'Only an unmixed free Weir account is supported. Check your Weir dashboard.');
+      return fin('connected', null);
+    } catch { return fin('failed', 'Weir credit check failed. Check key, permissions and provider availability.'); }
   }
   const t = buildTest(provider, sec, row);
   if (!t) return fin('not_implemented', 'No connection-test adapter exists for this provider yet.');
