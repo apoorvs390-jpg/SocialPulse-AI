@@ -134,8 +134,8 @@ export default function ApiConfig() {
                   {p.fields.map((k) => k === 'header' ? <label key={k + 'v'}>Auth header value<input type='password' autoComplete='new-password' value={f[p.id]?.header_value ?? ''} onChange={(e) => set(p.id, 'header_value', e.target.value)} /></label> : ['key', 'secret', 'token'].includes(k) ? <label key={k}>{LBL[k]}<input type='password' autoComplete='new-password' placeholder={r?.last4 ? `saved ••••${r.last4} (leave blank to keep)` : ''} value={f[p.id]?.[k] ?? ''} onChange={(e) => set(p.id, k, e.target.value)} /></label> : <label key={k}>{LBL[k]}<input value={val(p.id, k === 'base' ? 'base_url' : k)} onChange={(e) => set(p.id, k === 'base' ? 'base_url' : k, e.target.value)} /></label>)}
                 </div>}
                 <div className='f' style={{ marginTop: 8 }}>
-                  {p.id === 'weir' ? <p className='mu'>Automatic collection: one due handle every four hours.</p> : <label>Sync every (min)<input type='number' min={1} value={val(p.id, 'sync_minutes') || 60} onChange={(e) => set(p.id, 'sync_minutes', e.target.value)} /></label>}
-                  <label>{p.id === 'weir' ? 'Daily reserved credits (max 60)' : 'Daily limit'}<input type='number' min={1} max={p.id === 'weir' ? 60 : undefined} value={val(p.id, 'daily_limit')} onChange={(e) => set(p.id, 'daily_limit', e.target.value)} /></label>
+                  {p.id === 'weir' ? <p className='mu'>Automatic collection: budget-paced rotation. Change the daily limit in X Sync without re-verifying the saved key.</p> : <label>Sync every (min)<input type='number' min={1} value={val(p.id, 'sync_minutes') || 60} onChange={(e) => set(p.id, 'sync_minutes', e.target.value)} /></label>}
+                  <label>{p.id === 'weir' ? 'Daily reserved credits (max 200)' : 'Daily limit'}<input type='number' min={1} max={p.id === 'weir' ? 200 : undefined} value={val(p.id, 'daily_limit')} onChange={(e) => set(p.id, 'daily_limit', e.target.value)} /></label>
                   <label>{p.id === 'weir' ? 'Monthly reserved credits (max 1800)' : 'Monthly limit'}<input type='number' min={1} max={p.id === 'weir' ? 1800 : undefined} value={val(p.id, 'monthly_limit')} onChange={(e) => set(p.id, 'monthly_limit', e.target.value)} /></label>
                 </div>
                 <p style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -151,7 +151,7 @@ export default function ApiConfig() {
                 </p>
                 {r?.last_test_at && <p className='mu'>Last test: {new Date(r.last_test_at).toLocaleString()}{r.last_error ? ` — ${r.last_error}` : ''}</p>}
                 {msg[p.id] && <p className='mu'>{msg[p.id]}</p>}
-                {p.id === 'weir' ? <p className='mu'>Connection test checks the free balance without collecting posts. Collection uses X Sync, with up to 60 daily and 1,800 monthly reserved credits. No purchases or automatic top-ups.</p> : !rss && <p className='mu'>Sync now: collection from this provider is not built yet.</p>}
+                {p.id === 'weir' ? <p className='mu'>Connection test checks the free balance without collecting posts. Collection uses X Sync, with up to 200 daily and 1,800 monthly reserved credits. No purchases or automatic top-ups.</p> : !rss && <p className='mu'>Sync now: collection from this provider is not built yet.</p>}
                 {pn && <div className='mu'>{pn.v === 'usage' ? 'Daily requests (last 31 days)' : 'Recent errors'}{pn.rows.length ? pn.rows.map((x: any, i: number) => <div key={i}>{pn.v === 'usage' ? `${x.day}: ${x.count}` : `${new Date(x.at).toLocaleString()}: ${x.message}`}</div>) : <div>None.</div>}</div>}
               </details>
             );

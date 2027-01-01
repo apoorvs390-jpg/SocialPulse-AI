@@ -71,3 +71,71 @@ test('migration has private RLS, locked credit reservations and service-only RPC
  assert.match(s,/count\(\*\)\*8/);assert.match(s,/least\(1800/);assert.match(s,/from public,anon,authenticated/);
  assert.match(s,/interval '30 days'/);
 });
+
+test('confirmed provider charge settles the reserved credits before database import',async()=>{
+  const old=fetch;
+  try{
+    globalThis.fetch=async(u:any)=>String(u).endsWith('/usage')?data(free):data([],'3');
+    const a=mocked();
+    assert.equal((await syncWeir(a.s,'manual','handle','user')).status,'complete');
+    const settle=a.calls.findIndex(([n])=>n==='settle_weir_attempt_v1');
+    const finish=a.calls.findIndex(([n])=>n==='finish_weir_sync_v1');
+    assert.ok(settle>0&&settle<finish);
+    assert.equal(a.calls[settle][1].p_credits,3);
+  }finally{globalThis.fetch=old;}
+});
+test('preflight refusal releases the local reservation without sending a timeline request',async()=>{
+  const old=fetch;let requests=0;
+  try{
+    globalThis.fetch=async(u:any)=>{requests++;assert.ok(String(u).endsWith('/usage'));return data({...free,available:0});};
+    const a=mocked();
+    assert.equal((await syncWeir(a.s,'manual')).status,'free_balance_low');
+    assert.equal(requests,1);
+    const settle=a.calls.find(([n])=>n==='settle_weir_attempt_v1');
+    assert.equal(settle?.[1].p_credits,0);
+  }finally{globalThis.fetch=old;}
+});
+test('unknown charge or failed timeline retains its full local reservation',async()=>{
+  const old=fetch;
+  try{
+    for(const response of [()=>data([],'9'),()=>data([]),()=>new Response(null,{status:503})]){
+      globalThis.fetch=async(u:any)=>String(u).endsWith('/usage')?data(free):response();
+      const a=mocked();
+      assert.notEqual((await syncWeir(a.s,'manual')).status,'complete');
+      assert.ok(!a.calls.some(([n])=>n==='settle_weir_attempt_v1'));
+      assert.ok(a.calls.some(([n])=>n==='fail_weir_sync_v1'));
+    }
+  }finally{globalThis.fetch=old;}
+});
+test('daily and monthly budget refusals and automatic pacing never send provider requests',async()=>{
+  const old=fetch;let requests=0;
+  try{
+    globalThis.fetch=async()=>{requests++;throw new Error('unexpected request');};
+    for(const code of ['daily_limit','monthly_limit','auto_paced','cooldown','not_authorized']){
+      const a=mocked(code);
+      assert.equal((await syncWeir(a.s,'auto')).status,code);
+      assert.ok(!a.calls.some(([n])=>n==='settle_weir_attempt_v1'));
+    }
+    assert.equal(requests,0);
+  }finally{globalThis.fetch=old;}
+});
+test('capacity migration keeps legacy reservations, enforces caps under lock and paces an oldest-first queue',()=>{
+ const sql=readFileSync(new URL('../supabase/migrations/015_weir_collection_capacity.sql',import.meta.url),'utf8');
+ assert.match(sql,/reserved_credits smallint not null default 8/);
+ assert.match(sql,/sum\(a\.reserved_credits\)/);
+ assert.match(sql,/least\(200,coalesce\(daily_limit,60\)\)/);
+ assert.match(sql,/least\(1800,coalesce\(monthly_limit,1800\)\)/);
+ assert.match(sql,/p_limit<8 or p_limit>200/);
+ assert.match(sql,/reserved_credits=8/);
+ assert.match(sql,/where id=p_id and status='started'/);
+ assert.match(sql,/pg_catalog\.pg_advisory_xact_lock\(172961,93\)/);
+ assert.match(sql,/v_days_left/);
+ assert.match(sql,/order by recent\.last_attempt nulls first,sh\.id/);
+ assert.match(sql,/interval '24 hours'/);
+ assert.match(sql,/interval '15 minutes'/);
+ assert.match(sql,/from public,anon,authenticated/);
+ assert.match(sql,/to service_role/);
+ const limit=sql.slice(sql.indexOf('create or replace function public.set_weir_daily_limit_v1'),sql.indexOf('create or replace function public.settle_weir_attempt_v1'));
+ assert.match(limit,/update public\.provider_configs set daily_limit=p_limit where provider='weir'/);
+ assert.doesNotMatch(limit,/set[^;]*updated_at\s*=/);
+});

@@ -18,7 +18,8 @@ const messages: Record<string, string> = {
     'X or Weir is busy, or free credit balance was insufficient. Wait before retrying.',
   busy: 'Another X request is running.',
   cooldown: 'The collection interval has not elapsed.',
-  daily_limit: 'Daily reserved-credit limit reached (UTC).',
+  daily_limit: 'Daily reserved-credit limit reached (UTC). Adjust the daily limit in X Sync or wait for the reset.',
+  auto_paced: 'Automatic queue is waiting to preserve the monthly credit budget. Manual sync is available within the daily and monthly limits.',
   monthly_limit: 'Monthly reserved-credit limit reached (UTC).',
   not_authorized: 'Authorize this public organizational news handle first.',
   no_due_handles: 'No authorized active handle is due.',
@@ -60,7 +61,18 @@ export async function syncWeir(
     };
   }
 
+  let timelineStarted = false;
+  async function settle(credits: number) {
+    try {
+      // A failed settlement keeps the conservative eight-credit reservation.
+      await s.rpc('settle_weir_attempt_v1', {
+        p_id: id, p_credits: credits
+      });
+    } catch {}
+  }
+
   async function fail(kind: string, message: string) {
+    if (!timelineStarted) await settle(0);
     try {
       await s.rpc('fail_weir_sync_v1', {
         p_id: id,
@@ -154,10 +166,13 @@ export async function syncWeir(
     );
 
     // Collect posts from the authorized X handle.
+    timelineStarted = true;
     const result = await fetchWeirPosts(
       key,
       claim.username
     );
+
+    await settle(result.charged);
 
     // Apply topic matching and collection filters.
     const items = selectWeirPosts(

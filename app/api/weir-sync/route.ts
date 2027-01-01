@@ -13,17 +13,15 @@ const uuid=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{
 export async function GET(req:Request){
   const user=await requireAdmin();if(!user)return json({error:'Admin only'},403);
   const s=svc(),q=new URL(req.url).searchParams;
-  const now=new Date(),day=now.toISOString().slice(0,10),month=day.slice(0,7)+'-01';
   try{
-    const [cfg,st,list,d,m,attempts]=await Promise.all([
+    const [cfg,st,list,budget,attempts]=await Promise.all([
       s.from('provider_configs').select('last4,status,updated_at,daily_limit,monthly_limit').eq('provider','weir').maybeSingle(),
       s.from('socialpulse_weir_schedule_v1').select('enabled,enabled_by,config_updated_at,last_check_at,blocked_until').eq('id',1).single(),
       s.rpc('list_social_handles_v1',{p_platform:'x',p_active:null,p_search:searchText(q.get('q')),p_page:pageNumber(q.get('page')),p_size:HANDLE_PAGE_SIZE}),
-      s.from('socialpulse_weir_attempts_v1').select('id',{count:'exact',head:true}).gte('started_at',day+'T00:00:00Z'),
-      s.from('socialpulse_weir_attempts_v1').select('id',{count:'exact',head:true}).gte('started_at',month+'T00:00:00Z'),
-      s.from('socialpulse_weir_attempts_v1').select('username,mode,status,started_at,examined,relevant,inserted,duplicates,message').eq('authorized_by',user.id).order('started_at',{ascending:false}).limit(15)
+      s.rpc('weir_credit_budget_v1'),
+      s.from('socialpulse_weir_attempts_v1').select('username,mode,status,started_at,examined,relevant,inserted,duplicates,message,reserved_credits').eq('authorized_by',user.id).order('started_at',{ascending:false}).limit(15)
     ]);
-    if([cfg,st,list,d,m,attempts].some(x=>x.error)||!list.data||!st.data)return json({error:'X setup unavailable. Apply Supabase migration 014.'},503);
+    if([cfg,st,list,budget,attempts].some(x=>x.error)||!list.data||!st.data||!budget.data)return json({error:'X setup unavailable. Apply Supabase migration 015.'},503);
     const rows=list.data.rows||[],ids=rows.map((h:any)=>h.id);
     const consents=ids.length?await s.from('socialpulse_weir_consent_v1').select('handle_id,username,authorized_by,handle_username,handle_account_id').in('handle_id',ids):{data:[],error:null};
     if(consents.error)return json({error:'Cannot load X authorizations.'},500);
@@ -35,7 +33,7 @@ export async function GET(req:Request){
     }
     const enabled=st.data.enabled&&st.data.enabled_by===user.id&&cfg.data?.status==='connected'&&st.data.config_updated_at===cfg.data?.updated_at;
     return json({configured:!!cfg.data?.last4,verified:cfg.data?.status==='connected',enabled,lastCheck:st.data.last_check_at,blockedUntil:st.data.blocked_until,
-      dailyReserved:(d.count??0)*8,monthlyReserved:(m.count??0)*8,dailyLimit:Math.min(60,cfg.data?.daily_limit??60),monthlyLimit:Math.min(1800,cfg.data?.monthly_limit??1800),
+      ...budget.data,
       rows:rows.map((h:any)=>{const c=consents.data?.find((x:any)=>x.handle_id===h.id);return {id:h.id,name:h.name,username:usernameOf(h.username),active:h.active,last_sync:h.last_sync,last_error:h.last_error,
         authorized:!!c&&c.authorized_by===user.id&&c.handle_username===h.username&&c.handle_account_id===h.account_id&&h.active,
         hasConsent:!!c&&c.authorized_by===user.id,otherConsent:!!c&&c.authorized_by!==user.id};}),
@@ -46,6 +44,12 @@ export async function POST(req:Request){
   const user=await requireAdmin();if(!user||!sameOrigin(req))return json({error:'Admin only'},403);
   const b=await req.json().catch(()=>null);if(!b||typeof b.action!=='string')return json({error:'Invalid action.'},400);
   const s=svc();
+  if(b.action==='capacity'){
+    if(!Number.isInteger(b.dailyLimit)||b.dailyLimit<8||b.dailyLimit>200)return json({error:'Enter a daily limit between 8 and 200 credits.'},400);
+    const {data,error}=await s.rpc('set_weir_daily_limit_v1',{p_user:user.id,p_limit:b.dailyLimit});
+    if(error)return json({error:'Unable to save capacity. Apply migration 015.'},503);
+    return json({status:data,message:data==='saved'?'Daily collection limit saved. Existing credits and authorization are unchanged.':undefined},data==='saved'?200:409);
+  }
   if(b.action==='sync'&&uuid(b.handleId)){
     return json(await syncWeir(s,'manual',b.handleId,user.id));
   }
