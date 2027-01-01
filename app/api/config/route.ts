@@ -99,7 +99,7 @@ export async function PUT(req: Request) {
   try { blob = encrypt(cur); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
   const main = cur.key || cur.token || cur.secret || '';
   const row: any = { provider: b.provider, secret_blob: blob, last4: main ? main.slice(-4) : null, base_url: base || null, model: String(b.model || '').trim().slice(0, 100) || null, sync_minutes: int(b.sync_minutes) ?? 60, daily_limit: int(b.daily_limit), monthly_limit: int(b.monthly_limit), updated_at: new Date().toISOString() };
-  if (b.provider === 'weir') { row.enabled = false; row.status = 'untested'; row.last_test_at = null; row.last_error = null; row.sync_minutes = 240; row.daily_limit = Math.min(60, int(b.daily_limit) ?? 60); row.monthly_limit = Math.min(1800, int(b.monthly_limit) ?? 1800); }
+  if (b.provider === 'weir') { row.enabled = false; row.status = 'untested'; row.last_test_at = null; row.last_error = null; row.sync_minutes = 240; row.daily_limit = Math.min(200, Math.max(8, int(b.daily_limit) ?? 60)); row.monthly_limit = Math.min(1800, int(b.monthly_limit) ?? 1800); }
   if (changed) { row.status = 'untested'; row.last_error = null; }
   const { error } = await s.from('provider_configs').upsert(row);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

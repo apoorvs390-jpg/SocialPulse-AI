@@ -4,7 +4,8 @@ const API='https://api.weirapp.io/v1';
 export const WEIR_PROVIDER='weir';
 export const WEIR_PAGE=5;
 export const WEIR_RESERVE=8; // first timeline page: 1 call + 2 profile + up to 5 posts
-export const WEIR_DAILY=60;
+export const WEIR_DAILY=200;
+export const WEIR_DAILY_DEFAULT=60;
 export const WEIR_MONTHLY=1800;
 export type Balance={available:number;freeRemaining:number;granted:number;resetsAt:string;freeOnly:boolean;paused:boolean};
 export class WeirError extends Error{
